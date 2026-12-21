@@ -8,6 +8,8 @@
 //! libraries that this compiler was built with, which define MIR and what a verdict or a contract is stated
 //! with. The rest has proofs, or is the build's own. Their order counts, since a library sees those before it.
 //!
+//! Each file also has to be one that the gate has cleared, and none is until [`set_cleared`] says which are.
+//!
 //! A step adds the axioms that it accepts to its list, so a step that reads its files has to accept them too.
 
 #![targets("x86_64-linux")]
@@ -15,6 +17,16 @@
 #![total(derives)]
 
 ghost { from Rattle.antt.specs.Panics use AnttMayPanic };
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// The hash that each cleared file has to have, by `NAME=FOLDER/PATH`, where `NAME=FOLDER` is a library as the
+/// step names it. Until something is here, every file is refused.
+static CLEARED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+/// The first file that wasn't cleared.
+static REFUSED: Mutex<Option<String>> = Mutex::new(None);
 
 /// A string names a library, or the file that `LeftOut` is about.
 #[derive(Drop)]
@@ -44,6 +56,35 @@ pub struct KnownLogic {
 pub struct Files {
     pub paths: String,
     pub bytes: Vec<u8>,
+}
+
+/// Each hash is one that `antt::has_hash` takes.
+#[never_panics]
+pub fn set_cleared(files: HashMap<String, String>) {
+    *CLEARED.lock() = Some(files);
+}
+
+/// If there is one, the step has to fail, and [`Error::NotAsDeclared`] isn't why.
+#[never_panics]
+pub fn refused_file() -> Option<String> {
+    REFUSED.lock().clone()
+}
+
+/// Whether a library's file has these very bytes in the clearance. If not, [`refused_file`] tells of it.
+fn is_cleared(name: &str, path: &str, bytes: &[u8]) -> bool
+    panics_only_if { AnttMayPanic }
+{
+    let hash = match &*CLEARED.lock() {
+        Some(files) => files.get(&format!("{name}={path}")).cloned(),
+        None => None,
+    };
+    if let Some(hash) = &hash
+        && antt::has_hash(bytes, hash.as_str())
+    {
+        return true;
+    }
+    *REFUSED.lock() = Some(String::from(path));
+    false
 }
 
 impl KnownLogic {
@@ -205,9 +246,13 @@ fn read_line(name: &str, folder: &str, line: &str) -> Result<Files, Error>
             return differs;
         }
 
-        let Ok(bytes) = std::fs::read(&format!("{folder}/{file}")) else {
+        let path = format!("{folder}/{file}");
+        let Ok(bytes) = std::fs::read(&path) else {
             return differs;
         };
+        if !is_cleared(name, path.as_str(), &bytes) {
+            return differs;
+        }
 
         // With a zero inside a file, text could move to its neighbor and keep the hash.
         if bytes.contains(&0) {

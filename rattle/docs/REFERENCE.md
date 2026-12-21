@@ -53,6 +53,32 @@ A proved build that passes usually prints nothing. Its verdict prints any axioms
 
 [`#[test]` functions](../tests/runner/README.md) are proved like any other, by every build of a proved crate, unless its rule lists their module in `unproved_tests`. Crates that only tests use go in `test_deps`. To call a function with `io` clauses, [a test writes `always io { ⊤ }`](../tests/runner/README.md#tests-that-do-io).
 
+### Clearances
+
+The `rattle` command compiles only what the gate has cleared, which means that the gate has checked it for known issues. Each step needs two options, and only `--help` needs neither:
+
+- `--clearance FILE` names a clearance, which `gate clear` writes. Give it again for each further one. Their sections add up, and two that give one file different hashes are refused.
+- `--clearance-until FILE` names a file with one line `RATTLE_GATE_UNTIL SECONDS`, counted from the start of 1970. From that second on the clearance has expired. The file may have lines with other keys, as Bazel's status file does.
+
+```
+rattle-clearance 1
+compiler <source hash>
+crate bank
+file <hash> src/lib.rt
+logic RattleBankLogic
+file <hash> logic/src/Lib.antt
+end 5
+```
+
+The second line is the hash of this compiler's source, and the last counts the lines between it and the first. A file's hash is the SHA-256 of its length, as 8 little-endian bytes, and then its bytes. A step refuses a clearance that is cut off, repeats a line, or has one that it doesn't know.
+
+- **What has to be listed.** Every source file that a step reads, below the crate that it is read for: modules, what an `include_str!` or an `--include-file` names, and each `--antt` and `--spec`. A module or an `include_str!` counts even if only a comment or an unused macro names it, once there is such a file. The files of each `--logic` are listed below `logic NAME`.
+- **How a path is written.** As the compiler reads it: relative to where it runs if ROOT is, and otherwise absolute. An `./` makes no difference. A file of the logic is its `--logic` folder, a `/`, and its path in there.
+- **When it is checked.** A step hashes the same bytes that it goes on to compile. If a file isn't cleared, the step fails, and its earlier outputs are as they were. Until it ends, they are beside their places as `OUTPUT.earlier`, and a step that is killed leaves them there.
+- **With `--incremental` and `--watch`.** Each round reads both files again. So an edit is refused until `gate clear` has run again, and everything is once the time is up. The outputs that count as earlier are those from before the first round. These options need at least one crate that isn't already built.
+
+A step that reads only compiled files, such as `link`, checks the clearance, the compiler's hash and the time, and not where those files came from. Nothing here is signed, so someone who can write these files can forge them. A clearance isn't a proof, and doesn't say that a program is safe. The bootstrap's first compiler takes these options without checking them, since it has no AnTT to compute a hash. It is another program, and no option turns the check off in `rattle`.
+
 ### A rule's attributes
 
 These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](../bazel/proofs.bzl) have the rest.

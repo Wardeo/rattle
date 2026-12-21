@@ -1,0 +1,667 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Refuses to compile what the gate hasn't cleared.
+//!
+//! The gate checks a program for known issues, and writes a clearance: this compiler's hash, and each source
+//! file's path and hash. A step needs one, and a file that says until when it holds. [`check`] reads both
+//! before the step touches its outputs. From then on, a source file counts only if the very bytes that the
+//! step goes on to use have the hash that is listed for the crate being read.
+//!
+//! Nothing is cleared until a program's `main` has called [`check`]. Only `bootstrap/` calls
+//! [`accept_unchecked`] in its place. It has no antt, and so nothing that could check a hash. So which of the
+//! two programs was compiled decides this, and no option, variable or build setting does.
+//!
+//! antt may panic, and what reads files never does. So a reader leaves its bytes at a desk, and the `rattle`
+//! command's first thread checks them, between [`next_question`] and [`answer`].
+//!
+//! No signature is checked, so whoever can write these files can forge them.
+
+use crate::arguments::{Arguments, Level, Step, name_and_path, parse_name};
+use crate::disk;
+use crate::source_hash::SOURCE_HASH;
+use files::{Disk, Files};
+use std::collections::HashMap;
+use std::io;
+use std::mem;
+use std::sync::{Condvar, Mutex};
+use std::time::UNIX_EPOCH;
+
+const FIRST_LINE: &str = "rattle-clearance 1";
+const UNTIL_KEY: &str = "RATTLE_GATE_UNTIL";
+const HASH_DIGITS: usize = 64;
+const MOST_UNTIL_DIGITS: usize = 12;
+const CLEAR_AGAIN: &str = "run `gate clear` again.";
+
+/// The files that are cleared: each section's line, and after it a newline and the path. A section's line is
+/// there by itself too, with no hash.
+type Listed = HashMap<String, String>;
+
+#[derive(Drop)]
+struct Gate {
+    is_enforced: bool,
+    /// The arguments' files, which each later round reads again.
+    tokens: Vec<String>,
+    until: String,
+    /// The crate that the step is for, and the files that it was given for its specs and proofs.
+    krate: String,
+    given: Vec<String>,
+    /// What the tokens held when they were last read.
+    texts: Vec<Vec<u8>>,
+    listed: Listed,
+    /// Why nothing is cleared, if a later round found the tokens bad or the time over.
+    failure: Option<String>,
+    /// Goes up whenever a round finds something else.
+    round: u64,
+    /// Each with its crate. The driver excuses some files that it can't read, so these outlast its answer.
+    refusals: Vec<(String, String)>,
+}
+
+/// Until something is here, every source file is refused.
+static GATE: Mutex<Option<Gate>> = Mutex::new(None);
+
+/// Where one reader at a time leaves its question.
+#[derive(Drop)]
+enum Desk {
+    Free,
+    /// Some reader is about to ask, or its question is being checked.
+    Taken,
+    Asked(Vec<u8>, String),
+    Answered(Vec<u8>, bool),
+    /// The step has ended.
+    Closed,
+}
+
+static DESK: Mutex<Desk> = Mutex::new(Desk::Free);
+static DESK_CHANGED: Condvar = Condvar::new();
+
+/// Refuses the step unless its clearance and its time are good, and there is a section for each crate and each
+/// library of the logic whose source it is given. It writes nothing.
+#[unconfined]
+pub fn check(arguments: &Arguments<'_>) -> Result<(), String> {
+    let Some(until) = arguments.clearance_until else {
+        return Err(needs_clearance());
+    };
+    if arguments.clearances.is_empty() {
+        return Err(needs_clearance());
+    }
+
+    let mut tokens = Vec::new();
+    for path in &arguments.clearances {
+        tokens.push(String::from(*path));
+    }
+    let (texts, listed) = read_tokens(&tokens)?;
+    check_time(until)?;
+    check_sections(arguments, &listed)?;
+    let given = given_files(arguments)?;
+
+    *GATE.lock() = Some(Gate {
+        is_enforced: true,
+        tokens,
+        until: String::from(until),
+        krate: String::from(arguments.crate_name),
+        given,
+        texts,
+        listed,
+        failure: None,
+        round: 0,
+        refusals: Vec::new(),
+    });
+    Ok(())
+}
+
+/// Only for the bootstrap's first stage, which has no antt. The `rattle` command must never call it.
+pub fn accept_unchecked() {
+    *GATE.lock() = Some(Gate {
+        is_enforced: false,
+        tokens: Vec::new(),
+        until: String::new(),
+        krate: String::new(),
+        given: Vec::new(),
+        texts: Vec::new(),
+        listed: HashMap::new(),
+        failure: None,
+        round: 0,
+        refusals: Vec::new(),
+    });
+}
+
+/// The files that a step was given for specs and proofs, whatever they are called.
+fn given_files(arguments: &Arguments<'_>) -> Result<Vec<String>, String> {
+    let mut given = Vec::new();
+    for word in &arguments.antt_files {
+        given.push(tidy(name_and_path(word)?.1));
+    }
+    for word in &arguments.spec_files {
+        given.push(tidy(name_and_path(word)?.1));
+    }
+    Ok(given)
+}
+
+/// The files of the logic that are cleared, each as `NAME=FOLDER/PATH` with its hash, where `NAME=FOLDER` is
+/// a `--logic`.
+pub fn logic_files(arguments: &Arguments<'_>) -> HashMap<String, String> {
+    let mut files = HashMap::new();
+    if let Some(gate) = &*GATE.lock() {
+        for word in &arguments.logic {
+            if let Ok((name, folder)) = name_and_path(word) {
+                let start = below(&format!("logic {name}"), folder);
+                for (key, hash) in &gate.listed {
+                    if let Some(rest) = key.as_str().strip_prefix(start.as_str()) {
+                        files.insert(format!("{word}/{rest}"), hash.clone());
+                    }
+                }
+            }
+        }
+    }
+    files
+}
+
+/// How each key of a file in this folder starts.
+fn below(section: &str, folder: &str) -> String {
+    let folder = tidy(folder);
+    if folder.as_str() == "." {
+        format!("{section}\n")
+    } else {
+        format!("{section}\n{folder}/")
+    }
+}
+
+/// An incremental build calls this in each round, before it looks at its sources.
+#[unconfined]
+pub fn look_again() {
+    let (tokens, until) = match &*GATE.lock() {
+        Some(gate) if gate.is_enforced => (gate.tokens.clone(), gate.until.clone()),
+        _ => return,
+    };
+    let found = match read_tokens(&tokens) {
+        Ok(found) => check_time(until.as_str()).map(|()| found),
+        Err(report) => Err(report),
+    };
+    if let Some(gate) = &mut *GATE.lock() {
+        gate.note(found);
+    }
+}
+
+/// If this differs from what it was when a crate's files were read, they have to be read again.
+pub fn round() -> u64 {
+    match &*GATE.lock() {
+        Some(gate) => gate.round,
+        None => 0,
+    }
+}
+
+impl Gate {
+    fn note(&mut self, found: Result<(Vec<Vec<u8>>, Listed), String>) {
+        match found {
+            Ok((texts, listed)) => {
+                if self.failure.is_none() && self.texts == texts {
+                    return;
+                }
+                (self.texts, self.listed, self.failure) = (texts, listed, None);
+            }
+            Err(report) => {
+                if matches!(&self.failure, Some(earlier) if *earlier == report) {
+                    return;
+                }
+                self.failure = Some(report);
+            }
+        }
+        self.round = self.round.wrapping_add(1);
+    }
+
+    /// The hash that a crate's file has to have, or `None` in the bootstrap's first stage.
+    fn hash_of(&self, krate: &str, path: &str) -> Result<Option<String>, String> {
+        if !self.is_enforced {
+            return Ok(None);
+        }
+        if let Some(report) = &self.failure {
+            return Err(report.clone());
+        }
+        match self.listed.get(&key_of(&format!("crate {krate}"), path)) {
+            Some(hash) => Ok(Some(hash.clone())),
+            None => Err(refuse(
+                &format!("{path} is not among the files that were cleared for the crate `{krate}`"),
+                CLEAR_AGAIN,
+            )),
+        }
+    }
+}
+
+/// The operating system's files, as far as they are cleared for one crate.
+#[derive(Clone, Copy)]
+pub struct Cleared<'a> {
+    krate: &'a str,
+}
+
+impl<'a> Cleared<'a> {
+    pub fn new(krate: &'a str) -> Self {
+        Cleared { krate }
+    }
+}
+
+/// As with [`Disk`], a proof knows nothing about what they hold.
+impl Files for Cleared<'_> {
+    ghost files = { λ _ _. None };
+
+    ghost is_complete = { λ _. ⊥ };
+
+    /// A file that isn't there is no refusal, since the driver looks for modules in several places.
+    #[partial]
+    #[unconfined]
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        match cleared(self.krate, path, Disk.read(path)?) {
+            Ok(bytes) => Ok(bytes),
+            Err(report) => {
+                note_refusal(self.krate, report);
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            }
+        }
+    }
+}
+
+/// Whether [`disk::read`] has to have this file cleared. Whatever a step reads besides was compiled before.
+pub(crate) fn is_source(path: &str) -> bool {
+    if path.ends_with(".rt") || path.ends_with(".antt") {
+        return true;
+    }
+    let tidied = tidy(path);
+    match &*GATE.lock() {
+        Some(gate) => gate.given.iter().any(|it| *it == tidied),
+        None => false,
+    }
+}
+
+/// Reads a file of the specs or the proofs of the crate that the step is for.
+#[unconfined]
+pub(crate) fn read_source(path: &str) -> Result<Vec<u8>, String> {
+    let bytes = Disk.read(path)
+        .map_err(|error| disk::cannot("read", path, &error))?;
+    let krate = match &*GATE.lock() {
+        Some(gate) => gate.krate.clone(),
+        None => String::new(),
+    };
+    match cleared(krate.as_str(), path, bytes) {
+        Ok(bytes) => Ok(bytes),
+        Err(report) => {
+            note_refusal(krate.as_str(), report.clone());
+            Err(report)
+        }
+    }
+}
+
+/// Gives the same bytes back, or says why the step can't use them.
+fn cleared(krate: &str, path: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let hash = match &*GATE.lock() {
+        Some(gate) => gate.hash_of(krate, path)?,
+        None => return Err(needs_clearance()),
+    };
+    let Some(hash) = hash else {
+        return Ok(bytes);
+    };
+    match ask(bytes, hash) {
+        (bytes, true) => Ok(bytes),
+        _ => Err(differs(path)),
+    }
+}
+
+fn note_refusal(krate: &str, report: String) {
+    if let Some(gate) = &mut *GATE.lock() {
+        gate.refusals.push((String::from(krate), report));
+    }
+}
+
+/// Fails if a file of this crate was refused, even if the driver could do without it.
+pub fn settle(krate: &str) -> Result<(), String> {
+    match &*GATE.lock() {
+        Some(gate) => match gate.refusals.iter().find(|it| it.0.as_str() == krate) {
+            Some(refusal) => Err(refusal.1.clone()),
+            None => Ok(()),
+        },
+        None => Err(needs_clearance()),
+    }
+}
+
+/// Call this before every file of the crate is read again.
+pub fn forget_refusals(krate: &str) {
+    if let Some(gate) = &mut *GATE.lock() {
+        gate.refusals.retain(|it| it.0.as_str() != krate);
+    }
+}
+
+/// Why the step has to fail whatever it says itself.
+pub fn refusal() -> Option<String> {
+    match &*GATE.lock() {
+        Some(gate) => Some(gate.refusals.first()?.1.clone()),
+        None => Some(needs_clearance()),
+    }
+}
+
+/// Has the first thread check the bytes, and gives them back with its answer.
+fn ask(bytes: Vec<u8>, hash: String) -> (Vec<u8>, bool) {
+    loop {
+        let listener = DESK_CHANGED.listen();
+        let is_mine = DESK.lock().reserve();
+        if is_mine {
+            break;
+        }
+        listener.wait();
+    }
+    set_desk(Desk::Asked(bytes, hash));
+
+    loop {
+        let listener = DESK_CHANGED.listen();
+        let answer = DESK.lock().take_answer();
+        if let Some(answer) = answer {
+            DESK_CHANGED.notify_all();
+            return answer;
+        }
+        listener.wait();
+    }
+}
+
+/// The next bytes to check, and the hash that they should have. Waits for it, and gives `None` once the step
+/// has ended. Each has to get an [`answer`].
+pub fn next_question() -> Option<(Vec<u8>, String)> {
+    loop {
+        let listener = DESK_CHANGED.listen();
+        let (is_closed, question) = DESK.lock().take_question();
+        if is_closed || question.is_some() {
+            return question;
+        }
+        listener.wait();
+    }
+}
+
+pub fn answer(bytes: Vec<u8>, has_hash: bool) {
+    set_desk(Desk::Answered(bytes, has_hash));
+}
+
+/// Call this once the step has ended, when no thread reads a file any more.
+pub fn close() {
+    set_desk(Desk::Closed);
+}
+
+fn set_desk(desk: Desk) {
+    *DESK.lock() = desk;
+    DESK_CHANGED.notify_all();
+}
+
+impl Desk {
+    fn reserve(&mut self) -> bool {
+        let is_free = matches!(self, Desk::Free);
+        if is_free {
+            *self = Desk::Taken;
+        }
+        is_free
+    }
+
+    /// Also says whether there will be no more.
+    fn take_question(&mut self) -> (bool, Option<(Vec<u8>, String)>) {
+        match mem::replace(self, Desk::Taken) {
+            Desk::Asked(bytes, hash) => (false, Some((bytes, hash))),
+            Desk::Closed => {
+                *self = Desk::Closed;
+                (true, None)
+            }
+            other => {
+                *self = other;
+                (false, None)
+            }
+        }
+    }
+
+    fn take_answer(&mut self) -> Option<(Vec<u8>, bool)> {
+        match mem::replace(self, Desk::Free) {
+            Desk::Answered(bytes, has_hash) => Some((bytes, has_hash)),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}
+
+#[unconfined]
+fn read_tokens(paths: &[String]) -> Result<(Vec<Vec<u8>>, Listed), String> {
+    let (mut texts, mut listed) = (Vec::new(), HashMap::new());
+    for path in paths {
+        let Ok(bytes) = Disk.read(path.as_str()) else {
+            return Err(not_run(&format!("can't read the clearance {path}")));
+        };
+        let own = parse_token(path.as_str(), &bytes)?;
+        for (key, hash) in own {
+            if let Some(earlier) = listed.insert(key, hash.clone())
+                && earlier != hash
+            {
+                return Err(not_run("two clearances disagree about a file"));
+            }
+        }
+        texts.push(bytes);
+    }
+    Ok((texts, listed))
+}
+
+/// It takes only what the gate writes, down to the last newline.
+fn parse_token(path: &str, bytes: &[u8]) -> Result<Listed, String> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Err(malformed(path));
+    };
+    let Some(text) = text.strip_suffix("\n") else {
+        return Err(cut_off(path));
+    };
+    let lines: Vec<&str> = text.split('\n').collect();
+    let [first, compiler, between @ .., last] = lines.as_slice() else {
+        return Err(cut_off(path));
+    };
+
+    if *first != FIRST_LINE {
+        return Err(not_run(&format!("{path} is not a clearance of a version that this compiler knows")));
+    }
+    let count = between.len().saturating_add(1);
+    if *last != format!("end {count}").as_str() {
+        return Err(cut_off(path));
+    }
+    let Some(hash) = compiler.strip_prefix("compiler ") else {
+        return Err(malformed(path));
+    };
+    if hash.as_bytes() != SOURCE_HASH {
+        let own = String::from_utf8_lossy(SOURCE_HASH).into_owned();
+        return Err(refuse(
+            &format!("the clearance {path} was made for another compiler, and this one is `{own}`"),
+            "run `gate clear` with this compiler.",
+        ));
+    }
+    parse_sections(between).ok_or_else(|| malformed(path))
+}
+
+/// It gives `None` for a line that it doesn't know, or that comes twice.
+fn parse_sections(lines: &[&str]) -> Option<Listed> {
+    let (mut listed, mut section) = (HashMap::new(), "");
+    for &line in lines {
+        let (word, rest) = line.split_once(' ')?;
+        let (key, hash) = match word {
+            "crate" | "logic" => {
+                parse_name(rest).ok()?;
+                section = line;
+                (String::from(line), "")
+            }
+            "file" if !section.is_empty() => {
+                let (hash, path) = rest.split_once(' ')?;
+                if !is_hash(hash) || path.is_empty() {
+                    return None;
+                }
+                (key_of(section, path), hash)
+            }
+            _ => return None,
+        };
+        if listed.insert(key, String::from(hash)).is_some() {
+            return None;
+        }
+    }
+    Some(listed)
+}
+
+fn is_hash(word: &str) -> bool {
+    word.len() == HASH_DIGITS && word.bytes().all(|it| matches!(it, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// `section` is its line.
+fn key_of(section: &str, path: &str) -> String {
+    let path = tidy(path);
+    format!("{section}\n{path}")
+}
+
+/// The path with no `.` and no empty part, so that `./a.rt` and `a.rt` are one. It keeps each `..`, which a link
+/// may give another meaning.
+fn tidy(path: &str) -> String {
+    let mut tidied = String::from(if path.starts_with("/") { "/" } else { "" });
+    for part in path.split('/') {
+        if !matches!(part, "" | ".") {
+            if !tidied.is_empty() && !tidied.as_str().ends_with("/") {
+                tidied.push('/');
+            }
+            tidied.push_str(part);
+        }
+    }
+    if tidied.is_empty() {
+        tidied.push('.');
+    }
+    tidied
+}
+
+#[unconfined]
+fn check_time(path: &str) -> Result<(), String> {
+    let Some(until) = read_until(path) else {
+        return Err(refuse(
+            "NOT-RUN (the build did not say what time it is)",
+            "run `gate init` in this workspace.",
+        ));
+    };
+    let Ok(now) = UNIX_EPOCH.try_elapsed() else {
+        return Err(not_run("can't read the clock"));
+    };
+    if now.as_secs() >= until {
+        return Err(refuse(
+            "the clearance has expired",
+            "run `gate refresh`, then `gate clear`.",
+        ));
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn read_until(path: &str) -> Option<u64> {
+    let bytes = Disk.read(path).ok()?;
+    until_in(std::str::from_utf8(&bytes).ok()?)
+}
+
+/// Bazel's status file has other keys too. This one has to be there exactly once.
+fn until_in(text: &str) -> Option<u64> {
+    let mut until = None;
+    for line in text.split('\n') {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if key == UNTIL_KEY {
+            let is_plain = value.bytes().all(|it| it.is_ascii_digit());
+            if until.is_some() || !is_plain || value.len() > MOST_UNTIL_DIGITS {
+                return None;
+            }
+            until = Some(value.parse::<u64>().ok()?);
+        }
+    }
+    until
+}
+
+fn check_sections(arguments: &Arguments<'_>, listed: &Listed) -> Result<(), String> {
+    if let Step::Build = arguments.step {
+        let mut has_source = false;
+        for word in &arguments.inputs {
+            let (name, rest) = name_and_path(word)?;
+            let path = rest.split_once(",").map_or(rest, |it| it.0);
+            if !path.ends_with(".rti") {
+                has_source = true;
+                check_section(&format!("crate {name}"), listed)?;
+            }
+        }
+        // Only a look at some crate's source checks the time again.
+        if arguments.is_incremental && !has_source {
+            return Err(String::from(
+                "error: `--incremental` and `--watch` need a crate that isn't already built",
+            ));
+        }
+    } else if reads_source(arguments) {
+        check_section(&format!("crate {}", arguments.crate_name), listed)?;
+    }
+
+    for word in &arguments.logic {
+        let (name, _) = name_and_path(word)?;
+        check_section(&format!("logic {name}"), listed)?;
+    }
+    Ok(())
+}
+
+fn check_section(section: &str, listed: &Listed) -> Result<(), String> {
+    if listed.contains_key(&String::from(section)) {
+        return Ok(());
+    }
+    Err(refuse(
+        &format!("no clearance has a section `{section}`"),
+        CLEAR_AGAIN,
+    ))
+}
+
+/// Whether the step is given its crate's root. Each other step reads only the logic, and files that a step wrote.
+fn reads_source(arguments: &Arguments<'_>) -> bool {
+    match arguments.step {
+        Step::Build
+        | Step::Interface
+        | Step::CodegenInterface
+        | Step::Shims
+        | Step::Mir
+        | Step::Bodies
+        | Step::Expand
+        | Step::Contracts
+        | Step::Theorem
+        | Step::TestList => true,
+        Step::Object => matches!(arguments.level(), Level::Baseline),
+        Step::Imports
+        | Step::Export
+        | Step::Link
+        | Step::Interpret
+        | Step::Logic
+        | Step::Typing
+        | Step::Verdict => false,
+    }
+}
+
+/// `next` says what to do about it.
+fn refuse(reason: &str, next: &str) -> String {
+    format!("error: rattle refuses to compile: {reason}\n  Next: {next}")
+}
+
+/// A check that couldn't be made is no pass.
+fn not_run(reason: &str) -> String {
+    refuse(&format!("NOT-RUN ({reason})"), CLEAR_AGAIN)
+}
+
+fn cut_off(path: &str) -> String {
+    not_run(&format!("the clearance {path} is cut off, or its `end` is wrong"))
+}
+
+fn malformed(path: &str) -> String {
+    not_run(&format!("{path} is not a whole clearance"))
+}
+
+fn needs_clearance() -> String {
+    refuse(
+        "this step needs `--clearance FILE` and `--clearance-until FILE`",
+        "run `gate clear --output FILE ROOT...`, or build with Bazel.",
+    )
+}
+
+pub fn differs(path: &str) -> String {
+    refuse(
+        &format!("{path} is not the file that was cleared"),
+        CLEAR_AGAIN,
+    )
+}

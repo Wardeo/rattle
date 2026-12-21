@@ -6,8 +6,8 @@
 use super::crates::Crate;
 use super::jobs;
 use super::stamp::Stamp;
+use cli::clearance::{self, Cleared};
 use driver::{Change, Module, Session};
-use files::Disk;
 use limits::FILE_CLOCK_SECONDS;
 use pool::Pool;
 use std::collections::HashMap;
@@ -24,6 +24,10 @@ pub struct Sources {
     folders: Vec<(Watched, Vec<usize>)>,
     error: Option<String>,
     edited: Option<usize>,
+    /// The crate's name, once it has been refreshed.
+    krate: String,
+    /// The clearance's round when the files were last read.
+    round: u64,
 }
 
 #[derive(Drop)]
@@ -62,6 +66,8 @@ impl Sources {
             folders: Vec::new(),
             error: None,
             edited: None,
+            krate: String::new(),
+            round: 0,
         }
     }
 
@@ -72,6 +78,9 @@ impl Sources {
     }
 
     /// Looks at those in this range. It reads a file whose times are the same, but too recent to trust.
+    ///
+    /// First it reads the clearance and its time again. If anything about them has changed, so may what is
+    /// cleared, and each file counts as moved.
     #[never_panics]
     #[unconfined]
     pub fn look_at(
@@ -80,15 +89,21 @@ impl Sources {
         session: &Session,
         root: &str,
     ) -> Vec<(usize, Finding)> {
+        clearance::look_again();
+        let has_other_clearance = clearance::round() != self.round;
+        let files = Cleared::new(self.krate.as_str());
+
         let (long_ago, mut found) = (long_ago(), Vec::new());
         for position in range {
             let Some(it) = self.watched(position).filter(|it| !it.has_moved) else {
                 continue;
             };
-            if Seen::at(it.path.as_str()) != it.seen {
+            if has_other_clearance {
+                found.push((position, Finding::Moved));
+            } else if Seen::at(it.path.as_str()) != it.seen {
                 found.push((position, Finding::Moved));
             } else if !it.is_settled && position < self.files.len() {
-                found.push((position, confirm(it, session, root, position, long_ago)));
+                found.push((position, confirm(it, session, files, root, position, long_ago)));
             }
         }
         found
@@ -151,9 +166,11 @@ impl Sources {
     #[never_panics]
     #[unconfined]
     pub fn refresh(&mut self, session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> bool {
-        let long_ago = long_ago();
+        self.krate = String::from(listed.name);
+        let (long_ago, round) = (long_ago(), clearance::round());
         let has_other_error = self.read_changes(session, listed.path, long_ago) == Change::Structure
             && self.load(session, listed, long_ago, pool);
+        self.round = round;
         session.take_news() || has_other_error
     }
 
@@ -248,7 +265,13 @@ impl Sources {
         }
 
         let mut before = Watched::new(file.path.as_str(), long_ago);
-        let change = session.read_again(&Disk, root, position);
+        let files = Cleared::new(self.krate.as_str());
+        let mut change = session.read_again(&files, root, position);
+
+        // The session does without a file that an `include_str!` can't read. A load says that it was refused.
+        if clearance::settle(self.krate.as_str()).is_err() {
+            change = Change::Structure;
+        }
 
         before.is_settled = before.is_settled && !may_include_files(session, position);
         *file = before;
@@ -260,7 +283,10 @@ impl Sources {
     fn are_in_place(&mut self, session: &Session, long_ago: i64) -> bool {
         let suspects = self.in_suspect_folders();
         for position in &suspects {
-            if !session.is_in_place(&Disk, *position) {
+            let files = Cleared::new(self.krate.as_str());
+            if !session.is_in_place(&files, *position)
+                || clearance::settle(self.krate.as_str()).is_err()
+            {
                 return false;
             }
         }
@@ -309,11 +335,12 @@ impl Watched {
 fn confirm(
     file: &Watched,
     session: &Session,
+    files: Cleared<'_>,
     root: &str,
     position: usize,
     long_ago: i64,
 ) -> Finding {
-    if !session.is_as_read(&Disk, root, position) {
+    if !session.is_as_read(&files, root, position) {
         return Finding::Moved;
     }
     let is_old = matches!(file.seen, Some(it) if it.seconds < long_ago);

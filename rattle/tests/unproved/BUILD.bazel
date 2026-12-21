@@ -172,3 +172,22 @@ logic_test(
     data = ["//library/core:core_files"],
     program = "tables.sh",
 )
+
+# These two write their own clearances, so they take the compiler itself.
+logic_test(
+    name = "clearance_test",
+    compiler = "//bazel:rattle",
+    data = [
+        "clear.sh",
+        ":core",
+    ],
+    program = "clearance.sh",
+)
+
+logic_test(
+    name = "clearance_of_proofs_test",
+    size = "large",
+    compiler = "//bazel:rattle",
+    data = ["clear.sh"],
+    program = "clearance_of_proofs.sh",
+)

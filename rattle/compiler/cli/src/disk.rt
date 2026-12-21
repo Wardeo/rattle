@@ -3,6 +3,8 @@
 
 //! Reading inputs and writing outputs.
 
+use crate::arguments::Arguments;
+use crate::clearance;
 use crate::stored;
 use encoding::catalog::{Catalog, Run};
 use crate::header::{self, Kind};
@@ -341,15 +343,8 @@ pub fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
 /// Removes an earlier run's output, so that it can't outlive a step that fails or crashes.
 #[unconfined]
 pub fn remove_old(path: &str) -> Result<(), String> {
-    if !fs::metadata(path).is_ok_and(|old| old.is_file()) {
+    if !is_old_output(path)? {
         return Ok(());
-    }
-
-    // Only its text tells a file of shims from a module.
-    if path.ends_with(".rs") && !foreign::are_shims(&read(path)?) {
-        return Err(format!(
-            "error: writing {path} would overwrite a source file"
-        ));
     }
     match fs::remove_file(path) {
         // Another build may have removed it.
@@ -363,6 +358,106 @@ pub fn remove_old(path: &str) -> Result<(), String> {
 pub fn remove_old_output(path: &str) -> Result<(), String> {
     remove_old(path)?;
     remove_old(&axioms_beside(path))
+}
+
+/// Whether there is something to remove. It fails for a source file.
+#[unconfined]
+fn is_old_output(path: &str) -> Result<bool, String> {
+    if !is_file(path) {
+        return Ok(false);
+    }
+
+    // Only its text tells a file of shims from a module.
+    if path.ends_with(".rs") && !foreign::are_shims(&read(path)?) {
+        return Err(format!(
+            "error: writing {path} would overwrite a source file"
+        ));
+    }
+    Ok(true)
+}
+
+/// The outputs of an earlier run, under other names. If the step finds a source file that isn't cleared, they
+/// get their own back. Otherwise they go, as [`remove_old`] says.
+#[derive(Drop)]
+pub struct Earlier {
+    /// Each with whether there was such a file.
+    outputs: Vec<(String, bool)>,
+}
+
+/// Moves what the step would replace out of its way.
+#[unconfined]
+pub fn set_aside(arguments: &Arguments<'_>) -> Result<Earlier, String> {
+    let mut paths = vec![String::from(arguments.output), axioms_beside(arguments.output)];
+    if let Some(path) = arguments.codegen_output {
+        paths.push(String::from(path));
+    }
+
+    let mut earlier = Earlier { outputs: Vec::new() };
+    for path in paths {
+        match move_aside(path.as_str()) {
+            Ok(was_there) => earlier.outputs.push((path, was_there)),
+            Err(report) => {
+                // The first error is the one to tell of.
+                let _ = earlier.put_back();
+                return Err(report);
+            }
+        }
+    }
+    Ok(earlier)
+}
+
+#[unconfined]
+fn move_aside(path: &str) -> Result<bool, String> {
+    if !is_old_output(path)? {
+        return Ok(false);
+    }
+    match fs::rename(path, &aside(path)) {
+        Ok(()) => Ok(true),
+        // Another build may have removed it.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(cannot("move", path, &error)),
+    }
+}
+
+/// An earlier output's name while a step runs.
+fn aside(path: &str) -> String {
+    format!("{path}.earlier")
+}
+
+impl Earlier {
+    /// Leaves the outputs as they were before the step.
+    #[unconfined]
+    pub fn put_back(&self) -> Result<(), String> {
+        for (path, was_there) in &self.outputs {
+            if !*was_there {
+                remove_old(path)?;
+                continue;
+            }
+            match fs::rename(&aside(path), path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    return Err(cannot("restore", path, &error));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    #[unconfined]
+    pub fn remove(&self) -> Result<(), String> {
+        for (path, was_there) in &self.outputs {
+            if !*was_there {
+                continue;
+            }
+            match fs::remove_file(&aside(path)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    return Err(cannot("remove", path, &error));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The file that lists an executable's axioms.
@@ -464,8 +559,12 @@ fn create(path: &str) -> io::Result<File> {
         .open(path)
 }
 
+/// A file of the specs or the proofs has to be cleared.
 #[unconfined]
 pub fn read(path: &str) -> Result<Vec<u8>, String> {
+    if clearance::is_source(path) {
+        return clearance::read_source(path);
+    }
     Disk.read(path)
         .map_err(|error| cannot("read", path, &error))
 }

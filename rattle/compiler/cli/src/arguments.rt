@@ -34,6 +34,10 @@ steps:
   test-list ROOT          write each test's id and name, and how it has to end
 
 options:
+  --clearance FILE          what the gate has cleared: each source file, for this compiler. Every step
+                            needs one, and takes several
+  --clearance-until FILE    until when that holds, as `RATTLE_GATE_UNTIL SECONDS` on a line, counted
+                            from 1970. Every step needs it
   --unproved                allow an executable with no verdict; build and link require this
   --incremental             make build run again for each line of its standard input, redoing only
                             what has changed; it prints `ok` or `failed` after each build
@@ -185,6 +189,8 @@ pub enum Level {
 pub struct Arguments<'a> {
     pub step: Step,
     pub crate_name: &'a str,
+    pub clearances: Vec<&'a str>,
+    pub clearance_until: Option<&'a str>,
     pub library_crates: Vec<&'a str>,
     /// Each with its crate's name first.
     features: Vec<(&'a str, &'a str)>,
@@ -244,6 +250,8 @@ impl<'a> Arguments<'a> {
         let mut arguments = Arguments {
             step: parse_step(words.next().map_or("", |word| word.as_str()))?,
             crate_name: "",
+            clearances: Vec::new(),
+            clearance_until: None,
             library_crates: Vec::new(),
             features: Vec::new(),
             variables: Vec::new(),
@@ -512,6 +520,8 @@ impl<'a> Arguments<'a> {
             || path.ends_with(".antt")
             || (matches!(self.step, Step::Build) && is_of_a_built_crate(path))
             || has_name(&self.inputs, path)
+            || has_name(&self.clearances, path)
+            || matches!(self.clearance_until, Some(it) if it == path)
             || self.included_files.iter().any(|it| it.1 == path)
             || has_name(&self.interfaces, path)
             || has_name(&self.codegen_interfaces, path)
@@ -599,6 +609,8 @@ impl<'a> Arguments<'a> {
 
     fn set(&mut self, option: &str, value: &'a str) -> Result<(), String> {
         match option {
+            "--clearance" => self.clearances.push(value),
+            "--clearance-until" => self.clearance_until = Some(value),
             "--crate-name" => self.crate_name = parse_name(value)?,
             "--library-crates" => self.library_crates = parse_names(value)?,
             "--feature" => self.features.push(parse_feature(value)?),

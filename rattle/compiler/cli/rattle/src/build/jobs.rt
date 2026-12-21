@@ -7,11 +7,11 @@ use super::crates::{Crate, Interfaces};
 use crate::bodies::read_own;
 use base::ItemId;
 use cli::arguments::Level;
+use cli::clearance::{self, Cleared};
 use cli::exports::Export;
 use cli::{messages, render, stored};
 use driver::{Diagnostic, Loaded, Scratches, Session};
 use engine::Mode;
-use files::Disk;
 use limits::{CompilationConfig, EffortConfig};
 use link_versions::Versions;
 use mir_library::{Bodies, Layouts};
@@ -130,7 +130,11 @@ pub fn new_session(
 #[never_panics]
 #[unconfined]
 pub fn load(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<(), String> {
-    match session.load(&Disk, listed.path, pool) {
+    clearance::forget_refusals(listed.name);
+    let outcome = session.load(&Cleared::new(listed.name), listed.path, pool);
+    // The driver may have done without a file that was refused.
+    clearance::settle(listed.name)?;
+    match outcome {
         Ok(()) => Ok(()),
         Err((path, error)) => Err(format!("error: {}", messages::load_error(&path, &error))),
     }
@@ -139,7 +143,9 @@ pub fn load(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<()
 #[never_panics]
 #[unconfined]
 pub fn load_asked(session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> Result<(), String> {
-    match session.load_asked(&Disk, listed.path, pool) {
+    let outcome = session.load_asked(&Cleared::new(listed.name), listed.path, pool);
+    clearance::settle(listed.name)?;
+    match outcome {
         Ok(()) => Ok(()),
         Err((path, error)) => Err(format!("error: {}", messages::load_error(&path, &error))),
     }

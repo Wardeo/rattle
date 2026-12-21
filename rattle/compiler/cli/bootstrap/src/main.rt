@@ -3,13 +3,16 @@
 
 //! Only the steps that compile, with no optimizer, prover or antt. They are enough to build the whole
 //! `rattle` command.
+//!
+//! They take the options for a clearance, and don't check it: that needs a hash of each source file, and what
+//! computes it is in antt. The compiler that this one builds does check.
 
 #![targets("x86_64-linux")]
 #![total(derives)]
 #![never_panics]
 
 use cli::arguments::Arguments;
-use cli::disk;
+use cli::{clearance, disk};
 use pool::Pool;
 use std::process::ExitCode;
 
@@ -27,6 +30,7 @@ fn main() -> ExitCode {
 #[unconfined]
 fn run(words: &[String]) -> Result<(), String> {
     let arguments = Arguments::parse(words)?;
+    clearance::accept_unchecked();
     disk::remove_old_output(arguments.output)?;
     cli::compile(&arguments, &Pool::new(arguments.threads.unwrap_or(1)))
 }

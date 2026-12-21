@@ -4,6 +4,7 @@
 //! What each step reads and writes.
 
 use crate::arguments::{Arguments, has_name};
+use crate::clearance::{self, Cleared};
 use crate::disk::Summed;
 use crate::header::Kind;
 use crate::stored::{self, Input};
@@ -13,7 +14,6 @@ use codegen::{BuildError, Unit};
 use driver::{Diagnostic, Loaded, Session, Tests};
 use encoding::Encode;
 use engine::Mode;
-use files::Disk;
 use hosted::{Boundary, Image};
 use link_versions::Versions;
 use mir_library::{Foreign, Layouts};
@@ -446,10 +446,13 @@ fn load(
     session.set_variables(arguments.variables_of(arguments.crate_name));
     session.set_included_files(arguments.included_files_of(arguments.crate_name));
     session.set_may_be_library(has_name(&arguments.library_crates, arguments.crate_name));
-    let mut outcome = session.load(&Disk, root, pool);
+    let files = Cleared::new(arguments.crate_name);
+    let mut outcome = session.load(&files, root, pool);
     if outcome.is_ok() {
-        outcome = session.load_asked(&Disk, root, pool);
+        outcome = session.load_asked(&files, root, pool);
     }
+    // The driver may have done without a file that was refused.
+    clearance::settle(arguments.crate_name)?;
     match outcome {
         Ok(()) => Ok((session, used, sums)),
         Err((path, error)) => Err(format!("error: {}", messages::load_error(&path, &error))),
