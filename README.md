@@ -1,21 +1,25 @@
 # The Wardeo language
 
-**This is Wardeo's fork of Anthropic's [Rattle](https://github.com/anthropics/rattle). It is not affiliated with or endorsed by Anthropic.** [`wardeo/README.md`](wardeo/README.md) says what the fork adds.
+**This is Wardeo's fork of Anthropic's [Rattle](https://github.com/anthropics/rattle). It is not affiliated with or endorsed by Anthropic.** [`wardeo/README.md`](wardeo/README.md) says what the fork adds. This page was modified by Wardeo, 2026-12-21.
 
 The language is called Wardeo, after the company that makes this fork. New source files end in `.wdo`. Those from upstream keep `.rt`, which means the same. The compiler's command, its crates, the Bazel module and the folders are still named `rattle`, and most of the documentation is upstream's. Where that says Rattle, it means this language and its tools.
 
 Upstream calls Rattle a research preview, which is not maintained and not accepting contributions.
+
+**Status of this fork: NOT RUN.** Nothing with the fork's changes has been compiled, proved, tested or bootstrapped yet. Whatever this page says about verification, proofs or speed is upstream's claim about upstream's Rattle, and hasn't been checked for this fork.
 
 > [!WARNING]
 > Neither Rattle nor this fork is security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
 The Wardeo language is a Rust-like, dependently-typed language with the following goals:
 
-- **Correctness**: It enables end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.
+- **Correctness**: It aims for end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.
 - **Fast compilation**: It aims for 10x faster debug builds than Rust and fast incremental builds, with less than 100ms from an edit to a binary in incremental mode.
-- **Fast binaries**: It is as expressive as Rust and is suitable for low-level systems programming, from OS kernels and drivers to language runtimes to distributed systems. It has a fully verified, self-hosted O3 backend that is competitive with LLVM O3.
+- **Fast binaries**: It is as expressive as Rust and is suitable for low-level systems programming, from OS kernels and drivers to language runtimes to distributed systems. Upstream says that Rattle has a fully verified, self-hosted O3 backend that is competitive with LLVM O3. This fork's build of it is NOT RUN.
 
-Rattle's authors at Anthropic write: We built Rattle to enable the development of high-performance, general-purpose programs with strong correctness guarantees and a relatively small trusted codebase. Our design of Rattle is intended to scale to large codebases and with increasing model intelligence, where smarter models can assist with mechanizing the proofs for increasingly complex implementations. We believe formal verification of programs is a critical technology for enabling the correct and secure development of software when LLMs write most code.
+Rattle's authors at Anthropic write in [upstream's README](https://github.com/anthropics/rattle/blob/main/README.md):
+
+> We built Rattle to enable the development of high-performance, general-purpose programs with strong correctness guarantees and a relatively small trusted codebase. Our design of Rattle is intended to scale to large codebases and with increasing model intelligence, where smarter models can assist with mechanizing the proofs for increasingly complex implementations. We believe formal verification of programs is a critical technology for enabling the correct and secure development of software when LLMs write most code.
 
 This repository contains several major artifacts:
 
@@ -111,5 +115,7 @@ See [Rattle's related work](rattle/RELATED_WORK.md), [AnTT's sources](antt/docs/
 ## License
 
 Copyright 2026 Anthropic PBC
+
+Wardeo's additions and changes: Copyright 2026 Wardeo, under the same license.
 
 The code is under the [Apache License 2.0](LICENSE), except where a folder's `NOTICE` or license file says otherwise. [`NOTICE`](NOTICE) lists the notices for the work of others.

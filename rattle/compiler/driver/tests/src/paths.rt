@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! Which files may be a module's, and what a `#[path]` may not lead to.
 
@@ -138,6 +139,23 @@ fn a_module_has_one_file() {
                 _ => panic!("{one} and {other} should be refused"),
             }
         }
+    }
+}
+
+/// A `#[path]` names its file, so one with another ending beside that isn't the module's, and isn't read.
+#[test]
+fn a_named_file_has_no_rivals() {
+    for beside in ["src/inner.rt", "src/inner.wdo"] {
+        let files = memory(&[
+            (ROOT, "#[path = \"inner.rs\"] mod inner;"),
+            ("src/inner.rs", ""),
+            (beside, "fn ("),
+        ]);
+        let mut session = open();
+        assert!(session.load(&files, ROOT, &Pool::new(1)).is_ok());
+        assert_eq!(session.modules()[1].path(), "src/inner.rs");
+        assert!(session.modules()[1].rival_paths().is_empty());
+        assert!(session.is_in_place(&files, 1));
     }
 }
 

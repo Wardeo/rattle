@@ -1,9 +1,10 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! Modules whose `mod name;` a macro writes.
 
-use driver::{Change, Session};
+use driver::{Change, LoadError, Session};
 use engine::Mode;
 use files::Memory;
 use limits::{CompilationConfig, EffortConfig};
@@ -200,6 +201,60 @@ fn a_module_that_a_macro_writes_has_no_files() {
         load(&mut session, &files);
         assert!(checked(&mut session).is_err(), "{root}");
     }
+}
+
+/// Loads a crate whose macros may lead to `part` and `part::deep`, and returns the two files that it names.
+fn two_files(root: &str, others: &[(&str, &str)]) -> String {
+    let mut files = memory(others);
+    files.insert(ROOT, root.as_bytes().to_vec());
+    let (mut session, pool) = (open(Mode::OneShot), Pool::new(1));
+    assert!(session.load(&files, ROOT, &pool).is_ok());
+    match session.load_asked(&files, ROOT, &pool) {
+        Ok(()) => String::new(),
+        Err((path, LoadError::TwoFiles(second))) => format!("{path} {second}"),
+        Err((path, error)) => format!("{path}: {error:?}"),
+    }
+}
+
+#[test]
+fn a_module_that_a_macro_declares_has_one_file() {
+    let own = "macro_rules! declare { () => { mod part; }; } declare!();";
+    for root in [own, "low::named!(part);", "low::first!({ mod part; });"] {
+        for (one, other) in [
+            ("src/part.rt", "src/part.wdo"),
+            ("src/part.rt", "src/part.rs"),
+            ("src/part.wdo", "src/part.rs"),
+            ("src/part.wdo", "src/part/mod.rs"),
+            ("src/part.rs", "src/part/mod.rs"),
+        ] {
+            assert_eq!(
+                two_files(root, &[(one, ""), (other, "")]),
+                format!("{one} {other}"),
+                "{root}"
+            );
+        }
+        let below = [
+            ("src/part.rs", "mod deep;"),
+            ("src/part/deep.wdo", ""),
+            ("src/part/deep.rs", ""),
+        ];
+        assert_eq!(two_files(root, &below), "src/part/deep.wdo src/part/deep.rs", "{root}");
+    }
+}
+
+/// No expansion declares `part` here, so its files don't matter, and no error is about them.
+#[test]
+fn a_module_that_no_macro_declares_may_have_two_files() {
+    let others = [("src/part.rs", ""), ("src/part.wdo", "")];
+    assert_eq!(two_files("low::first!({} mod part;);", &others), "");
+
+    let lacking = "low::first!({ mod absent; } mod part;);";
+    assert_eq!(two_files(lacking, &others), "");
+    let mut files = memory(&others);
+    files.insert(ROOT, lacking.as_bytes().to_vec());
+    let mut session = open(Mode::OneShot);
+    load(&mut session, &files);
+    assert!(checked(&mut session).is_err());
 }
 
 /// Reads each file again, as a build does after an edit, and compares with a clean build.

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 """Rules for the crates that this compiler builds.
 
@@ -24,7 +25,7 @@ load(":foreign.bzl", "FOREIGN_ATTRIBUTES", "ForeignInfo", "compile_shims", "fore
 load(":limits.bzl", "LIMIT_ATTRIBUTES", "limit_words")
 load(":malloc.bzl", "MALLOC_TUNING")
 load(":proofs.bzl", "PROOF_ATTRIBUTES", "ProofInfo", "crate_name", "crate_words", "if_io_tests", "is_io_harness", "is_library", "prove_and_compile", "prove_crate")
-load(":sources.bzl", "SOURCE_ENDINGS", "check_one_file_each")
+load(":sources.bzl", "SOURCE_ENDINGS", "check_one_file_each", "files_to_check")
 
 CrateInfo = provider(
     doc = "A compiled crate.",
@@ -390,16 +391,13 @@ def _check_proofs_folder():
     if others:
         fail("proofs/ and lemmas/ may have only .antt files, and no package, but there is %s" % others[0])
 
-def _check_sources(root):
+def _check_sources(root, sources):
     """The compiler refuses a second file too, but a sandbox shows it only the files that a rule lists."""
-    patterns = ["src/**/*" + ending for ending in SOURCE_ENDINGS]
-    if type(root) == "string" and root.endswith(tuple(SOURCE_ENDINGS)) and ":" not in root:
-        patterns += [root.rpartition(".")[0] + ending for ending in SOURCE_ENDINGS]
-    check_one_file_each(native.glob(patterns, allow_empty = True))
+    check_one_file_each(native.glob(files_to_check(root, sources), allow_empty = True), root)
 
-def _defaults(root, deps, uses_core):
+def _defaults(root, deps, uses_core, sources):
     _check_proofs_folder()
-    _check_sources(root)
+    _check_sources(root, sources)
     return {
         "deps": ([Label("//library/core")] if uses_core else []) + deps,
         "proofs": native.glob(["proofs/**/*.antt"], allow_empty = True),
@@ -467,7 +465,7 @@ def rattle_library(name, deps = [], cc_deps = None, rust_deps = None, uses_core 
     `test_deps` has the crates that only its tests name, and `unproved_tests` is like `unproved`, for modules that only tests have.
     """
     _export_files(name)
-    attributes = _defaults(_root("src/lib", kwargs), deps, uses_core) | kwargs
+    attributes = _defaults(_root("src/lib", kwargs), deps, uses_core, kwargs.get("srcs")) | kwargs
     _add_dev(name, attributes)
     _library(name = name, **_with_tests(name, test_deps, unproved_tests, _with_shims(name, cc_deps, rust_deps, attributes)))
 
@@ -482,7 +480,7 @@ def rattle_binary(name, deps = [], cc_deps = None, rust_deps = None, axioms = []
     """
     _export_files(name)
     of_logic, foreign = [it for it in axioms if "." in it], [it for it in axioms if "." not in it]
-    attributes = _defaults(_root("src/main", kwargs), deps, True) | kwargs | {"axioms": of_logic}
+    attributes = _defaults(_root("src/main", kwargs), deps, True, kwargs.get("srcs")) | kwargs | {"axioms": of_logic}
     _add_dev(name, attributes)
     config = _sizes(stack_size, table_space, foreign_stack)
     if cc_deps == None and rust_deps == None:
@@ -619,7 +617,7 @@ def rattle_compile_fail_test(name, root, deps = [], uses_core = True, size = "sm
     It passes only if the compiler refuses the source. It fails if the source compiles, if the compiler can't read
     a file or an option, or if it crashes, reports its own bug or times out.
     """
-    _check_sources(root)
+    _check_sources(root, kwargs.get("srcs"))
     deps = ([Label("//library/core")] if uses_core else []) + deps
     _compile_fail_test(name = name, root = root, deps = deps, size = size, **kwargs)
 
@@ -688,9 +686,9 @@ def rattle_doc_test(name, crate, srcs = None, deps = [], uses_core = True, size 
     `should_panic` expects a panic, `compile_fail` expects the compiler to refuse it, and `ignore` skips it.
     Blocks in other languages aren't tested. With no block tested, the test fails, unless `allow_no_tests`.
     """
+    _check_sources(None, srcs)
     if srcs == None:
         srcs = native.glob(["src/**/*" + ending for ending in SOURCE_ENDINGS], allow_empty = True)
-        check_one_file_each(srcs)
     deps = ([Label("//library/core")] if uses_core else []) + deps
     tags = {it: None for it in ["runs_program"] + tags}.keys()
     _doc_test(name = name, crate = crate, srcs = srcs, deps = deps, size = size, tags = tags, **kwargs)

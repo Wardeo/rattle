@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # Fails if a clause or a spec names a module of some crate's lemmas/, which a reader of specs may skip.
 # A path also names each module on the way, since those decide what it means.

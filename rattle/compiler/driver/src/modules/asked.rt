@@ -1,9 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! The files that only an expansion names.
 
-use super::{Asked, LoadError};
+use super::paths::{children_of, folder_of};
+use super::{Asked, LoadError, file_in};
 use crate::error::Error;
 use crate::{Diagnostic, Session, scope};
 use base::ItemId;
@@ -25,8 +27,15 @@ impl Session {
     {
         let mut met = HashSet::new();
         for _ in 0..self.passes.effort.max_macro_depth {
-            if !self.may_ask() || !self.note_asked(&mut met, pool) {
+            if !self.may_ask() {
                 break;
+            }
+            let lacking = self.lacking_files(pool);
+            if lacking.is_empty() {
+                break;
+            }
+            if !self.note_asked(&mut met, pool) {
+                return self.check_lacking(files, root, &lacking);
             }
             self.load(files, root, pool)?;
         }
@@ -38,21 +47,57 @@ impl Session {
             && it.file().file().has_calls())
     }
 
+    /// The errors about modules whose files weren't read.
+    fn lacking_files(&mut self, pool: &Pool) -> Vec<Diagnostic> {
+        let mut errors = self.resolve(pool).err().unwrap_or_default();
+        errors.retain(|it| lacks_file(it));
+        errors
+    }
+
     /// Says whether other files are asked for.
     fn note_asked(&mut self, met: &mut HashSet<ItemId>, pool: &Pool) -> bool {
-        match self.resolve(pool) {
-            Err(errors) if errors.iter().any(|it| lacks_file(it)) => {
-                let (unread, declared) = scope::unread(self, pool);
-                let has_forgotten = forget_unused(&mut self.asked_modules, met, &declared);
-                note_all(&mut self.asked_modules, met, unread) || has_forgotten
+        let (unread, declared) = scope::unread(self, pool);
+        let has_forgotten = forget_unused(&mut self.asked_modules, met, &declared);
+        note_all(&mut self.asked_modules, met, unread) || has_forgotten
+    }
+
+    /// Fails if a module that an expansion declares was left out for having two files, and names both.
+    /// [`Self::load`] can't, since it doesn't know yet which uncertain modules are declared.
+    fn check_lacking<F: Files>(
+        &self,
+        files: &F,
+        root: &str,
+        lacking: &[Diagnostic],
+    ) -> Result<(), (String, LoadError)> {
+        for module in &self.modules {
+            for child in children_of(folder_of(root), module, &self.asked_modules)? {
+                if child.is_certain
+                    || child.file.is_some()
+                    || !lacking.iter().any(|it| is_about(it, child.folder.as_str()))
+                {
+                    continue;
+                }
+                if let Err((path, LoadError::TwoFiles(second))) =
+                    file_in(files, child.folder.as_str())
+                {
+                    return Err((path, LoadError::TwoFiles(second)));
+                }
             }
-            _ => false,
         }
+        Ok(())
     }
 }
 
 fn lacks_file(error: &Diagnostic) -> bool {
     matches!(error.error(), Error::Resolve(resolve::Error::MissingModuleFile))
+}
+
+/// Whether the error is at the name of the module whose submodules' files would be in this folder.
+fn is_about(error: &Diagnostic, folder: &str) -> bool {
+    let (Some(name), Some((_, last))) = (error.name(), folder.rsplit_once('/')) else {
+        return false;
+    };
+    name.strip_prefix("r#").unwrap_or(name) == last
 }
 
 /// What an earlier version of the crate asked for could hide the file that its text now leads to.

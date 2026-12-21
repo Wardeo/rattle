@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # Writing and proving the Wardeo language
 
-The Wardeo language is Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic. Its compiler and folders are still named `rattle`, and most documents call it Rattle. End a new source file in `.wdo`. A `.rt` file means the same, and a module may have only one file.
+The Wardeo language is Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic. Its compiler and folders are still named `rattle`, and most documents call it Rattle. End a new source file in `.wdo`. A `.rt` file means the same, and a module may have only one file. This file was modified by Wardeo, 2026-12-21.
 
 It looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda. Paths here start at the root of the language's repository, which holds `rattle/` and `antt/`. From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.
 

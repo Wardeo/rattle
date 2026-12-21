@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # Runs the proving steps in ways that Bazel never would, and checks that each is refused. Then it
 # checks what an author is told to write.

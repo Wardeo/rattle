@@ -1,5 +1,7 @@
 # Threat model
 
+Modified by Wardeo, 2026-12-21.
+
 Rattle defends against a wrong proof. It doesn't defend against a wrong specification, a bug in its own trusted parts, or an attacker on the build machine.
 
 Proofs are about MIR, the compiler's intermediate code, and **only the step from MIR to the executable is proved:**

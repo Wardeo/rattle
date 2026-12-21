@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -106,6 +107,15 @@ rm app.build
 mv mixed/main.wdo mixed/main.rt
 mv mixed/part.rt mixed/part.wdo
 step build app --unproved "core=$core" app=mixed/main.rt,core
+[[ -x app.build ]]
+rm app.build
+
+# A macro may declare the module too, and then only its expansion says so.
+echo 'macro_rules! declare { () => { mod part; }; } declare!(); fn main() -> u8 { part::get() }' > mixed/declares.rs
+cp mixed/part.wdo mixed/part.rs
+refuses 'the module in mixed/part.wdo has a second file, mixed/part.rs; remove one' build --unproved "core=$core" app=mixed/declares.rs,core
+rm mixed/part.wdo
+step build app --unproved "core=$core" app=mixed/declares.rs,core
 [[ -x app.build ]]
 rm app.build
 

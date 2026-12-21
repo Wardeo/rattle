@@ -1,8 +1,8 @@
 # The Wardeo language on Chainguard's Wolfi (glibc, minimal, signed packages): Wardeo's fork of Anthropic's Rattle,
 # not affiliated with or endorsed by Anthropic.
 #
-# STATUS: NOT RUN. Written Dec 21 2026 against Wolfi's package names; the Debian
-# Containerfile is the proven path until this one has bootstrapped once.
+# STATUS: NOT RUN. Written Dec 21 2026 against Wolfi's package names. Use the
+# Debian Containerfile until this one has bootstrapped once.
 #
 #   docker build -f wardeo/container/Containerfile.wolfi --target toolchain -t wardeo/rattle:wolfi .
 #

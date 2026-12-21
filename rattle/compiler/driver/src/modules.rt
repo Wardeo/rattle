@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.wdo`, `a/b.rs` or `a/b/mod.rs`, beside the
 //! root, unless a `#[path]` says otherwise. `.rt` and `.wdo` mean the same, and no module may have two files.
@@ -56,7 +57,8 @@ struct Place {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Route {
     ByName,
-    /// A `#[path]` may depend on a condition, so it leads to no `.rt` or `.wdo` file.
+    /// A `#[path]` may depend on a condition, so it leads to no `.rt` or `.wdo` file. It names one file, so
+    /// another beside that is no rival.
     ByPath,
     /// By its name, below a `#[path]`.
     BelowPath,
@@ -479,7 +481,8 @@ impl Session {
     }
 }
 
-/// An uncertain module may be no part of the crate, so failing to load it is no error yet.
+/// An uncertain module may be no part of the crate, so failing to load it is no error yet. If an expansion
+/// declares it, [`Session::load_asked`] says if it has two files.
 fn excused<T>(
     is_certain: bool,
     outcome: Result<T, (String, LoadError)>,

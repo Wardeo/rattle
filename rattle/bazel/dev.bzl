@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 """Rechecks one crate as its author edits it: `bazel run //PACKAGE:NAME.dev`.
 

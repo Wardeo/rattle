@@ -10,14 +10,15 @@
 #
 #   docker build -f wardeo/container/Containerfile --target toolchain -t wardeo/rattle:dev .
 #
-# Proven base: Debian bookworm via the official Rust image (this is what the first
-# Wardeo bootstrap ran on, Dec 21 2026). A Chainguard Wolfi variant is in
-# Containerfile.wolfi. Everything is fetched over HTTPS only: some build hosts
-# (ours included) block plain HTTP egress.
+# STATUS: NOT RUN with the source as it is now. The base is Debian bookworm via the
+# official Rust image. A Chainguard Wolfi variant is in Containerfile.wolfi. Everything
+# is fetched over HTTPS only, so it also builds where plain HTTP is blocked.
 
 ARG RUST_IMAGE=docker.io/library/rust:1.89-bookworm
 # bootstrap (default) builds the compiler here; prebuilt takes it from a build context:
 #   docker build ... --build-arg COMPILER_FROM=prebuilt --build-context prebuilt=/path/to/dir-with-rattle
+# It has to be built from this source or later. One from upstream, or from before .wdo files,
+# can't read those: run ./bootstrap.sh build/rattle with it first.
 ARG COMPILER_FROM=bootstrap
 
 FROM ${RUST_IMAGE} AS base

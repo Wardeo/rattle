@@ -1,5 +1,7 @@
 # core
 
+Modified by Wardeo, 2026-12-21.
+
 The library that every crate gets: what the language needs, and whatever needs no heap. `Box` and `Vec` are in [`alloc`](../alloc/README.md). `Arc`, IO and threads are in [`std`](../std/README.md), which is above [`os`](../os/README.md) and [`heap`](../heap/README.md).
 
 ## Big ideas

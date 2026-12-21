@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # train.sh COMPILER SHARED EDITED LINES: has a counting compiler build the library and the tests' programs,
 # and then write those lines of a profile, calls or functions, to SHARED/out.txt.
@@ -44,8 +45,12 @@ interfaces() {
   done
 }
 
-# main_of FOLDER: the program's root, below that folder.
+# main_of FOLDER: the program's root, below that folder. With two, it fails.
 main_of() {
+  if [ -e "$1/src/main.wdo" ] && [ -e "$1/src/main.rt" ]; then
+    echo "error: $1/src/main.rt and $1/src/main.wdo are files of the same module, so remove one" >&2
+    return 1
+  fi
   if [ -e "$1/src/main.wdo" ]; then echo src/main.wdo; else echo src/main.rt; fi
 }
 
@@ -114,6 +119,7 @@ count=0
 for root in $(find library/std/tests tests/{dialect,language,library,programs} -path '*/src/main.rt' -o -path '*/src/main.wdo' | sort); do
   folder=${root%/src/main.*}
   [ -f "$folder/BUILD.bazel" ] || continue
+  main_of "$folder" > /dev/null || exit 1
   whole=(build "$(name "$folder")" app --unproved --threads 1)
   case $((count % 4)) in
   0 | 2) run "${whole[@]}" --baseline "${built[@]}" "$(listed "$folder" "$PWD/$folder")" ;;

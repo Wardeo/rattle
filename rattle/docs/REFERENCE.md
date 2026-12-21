@@ -1,6 +1,6 @@
 # Rattle reference
 
-This fork calls the language [Wardeo](../README.md).
+This fork calls the language [Wardeo](../README.md). Modified by Wardeo, 2026-12-21.
 
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
 
@@ -27,7 +27,7 @@ rattle_binary(
 )
 ```
 
-The rule's name is the crate's, so it has to be an identifier, and not a keyword. The crate's root is `src/main.rt` or `src/lib.rt`, or either with `.wdo`. A module with two files, such as `a.rt` and `a.wdo`, is an error. By default, every rule in a Bazel package takes that package's `src/`, `specs/` and `proofs/`, so give a library with proofs and its binary a folder each.
+The rule's name is the crate's, so it has to be an identifier, and not a keyword. The crate's root is `src/main.rt` or `src/lib.rt`, or either with `.wdo`. A module with two files, such as `a.rt` and `a.wdo`, is an error, except that a root may be a `.rs` file beside a `.rt` one, since `root` says which. By default, every rule in a Bazel package takes that package's `src/`, `specs/` and `proofs/`, so give a library with proofs and its binary a folder each.
 
 A crate may be in a Bazel module of your own, as [this one](../tests/outside) is. Copy `.bazelversion` there, and write our labels as `@rattle//library/std`, and our flags as `--@rattle//bazel:max_type_depth`. A crate is visible to every package unless its rule says otherwise, but a `rattle_logic` needs a `visibility` for that. Each module checks the logic and the library's proofs again.
 

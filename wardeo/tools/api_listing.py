@@ -4,7 +4,7 @@
 Usage: api_listing.py <rattle-dir> > API.md
 
 Why: the guide and reference describe the language, not the library. A model given
-only those docs (Savant, Dec 2026) reported `std::error::Error`, `env!`,
+only those docs reported `std::error::Error`, `env!`,
 `include_str!` and others as missing when the library or the expander has them.
 This listing is generated from the source, so it cannot drift from it.
 

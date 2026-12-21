@@ -1,6 +1,8 @@
 # The Wardeo language
 
-This folder contains the Wardeo language: its compiler, program logic, standard library and examples. It is [Wardeo's fork](../wardeo/README.md) of Anthropic's [Rattle](https://github.com/anthropics/rattle), not affiliated with or endorsed by Anthropic. The documentation here is mostly upstream's. Where it says Rattle, it means this language and its tools. If you are new to it, build the compiler below and then read [the guide](docs/GUIDE.md).
+This folder contains the Wardeo language: its compiler, program logic, standard library and examples. It is [Wardeo's fork](../wardeo/README.md) of Anthropic's [Rattle](https://github.com/anthropics/rattle), not affiliated with or endorsed by Anthropic. This page was modified by Wardeo, 2026-12-21. The documentation here is mostly upstream's. Where it says Rattle, it means this language and its tools. If you are new to it, build the compiler below and then read [the guide](docs/GUIDE.md).
+
+**Status of this fork: NOT RUN.** Nothing with the fork's changes has been compiled, proved, tested or bootstrapped yet. What this page says is verified, proven or measured is upstream's claim about upstream's Rattle.
 
 ## How it works
 
@@ -60,6 +62,8 @@ Bootstrapping the compiler takes four to six hours on 12 cores with 32 GiB of me
 ```
 
 This builds AnTT with Cargo, uses AnTT to build a first compiler, and then rebuilds the compiler with itself four times, checking that the last two builds match byte for byte. The result is in `build/rattle`. A healthy run can be silent for an hour, and it prints a harmless note that some functions aren't compiled. After editing the compiler or the logic, run `./bootstrap.sh build/rattle` to rebuild from your existing compiler in about 45 minutes.
+
+A `build/rattle` from upstream, or from before this fork had `.wdo` files, can't read them. So run `./bootstrap.sh build/rattle` with it first, and use only the compiler that this makes.
 
 ## Testing
 

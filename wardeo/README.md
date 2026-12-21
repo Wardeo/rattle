@@ -6,8 +6,17 @@ On this page, "Wardeo" alone is the company.
 
 What Wardeo adds lives in this `wardeo/` folder, `.devcontainer/`, `.dockerignore` and `.gitattributes`, apart
 from the `.wdo` ending and the fixes and libraries under [Gaps](#gaps-found-and-what-we-are-doing), which have
-to sit in `rattle/`. So the upstream tree stays easy to rebase onto. The fork tracks upstream `main` (forked at
-`3237c149`, "Initial release").
+to sit in `rattle/`. Four of upstream's files outside it are changed too: `README.md`, `AGENTS.md`,
+`skills/rattle/SKILL.md` and `antt/mathlib/tools/reach.py`. So the upstream tree stays easy to rebase onto. The
+fork tracks upstream `main` (forked at `3237c149`, "Initial release").
+
+Each of upstream's files that Wardeo changed says so near its top. These can't, since a test compares their
+whole text, and Wardeo changed them on 2026-12-21:
+
+- `rattle/compiler/backend/codegen/optimizing/tests/rules/stdout`
+- `rattle/tests/errors/dialect/rs_attributes.stderr` and `rs_contracts.stderr`
+- `rattle/tests/errors/modules/contract_words.stderr`
+- `rattle/tests/errors/tests/conditions.stderr` and `in_macro.stderr`
 
 It adds four things:
 
@@ -24,8 +33,13 @@ It adds four things:
 A `.wdo` file means exactly what a `.rt` file does. A crate may mix the two, and its root may be either.
 
 - **One module, one file.** If a module could be read from two files, such as `a.rt` and `a.wdo`, or `a.wdo` and
-  `a/mod.rs`, the compiler and the Bazel rules refuse it and name both. As upstream has it, a rule that sets
-  `root` may keep a `lib.rs` beside a `lib.rt`, but neither may be beside a `lib.wdo`.
+  `a/mod.rs`, the compiler and the Bazel rules refuse it and name both. The compiler sees only the files that it is
+  given, so in a sandbox it is the Bazel rules that find a twin. They look under `src/`, and beside each file that
+  a rule names in `root` or `srcs`, but not at files that a `select` chooses. Two cases are allowed, since the
+  source or the build names the file, and nothing is picked silently:
+  - A crate's root may be a `.rs` file beside a `.rt` one of the same name, as upstream has it. The rule's `root`
+    says which. Neither may be beside a `.wdo` file.
+  - `#[path = "a.rs"] mod a;` reads `a.rs`, even beside an `a.rt` or `a.wdo`. It can't name either of those.
 - **Upstream's files keep `.rt`,** so that upstream's fixes still merge. Files that Wardeo wrote end in `.wdo`, but
   for `.rs` ones and a few that test how the endings mix.
 - **Two files that Wardeo wrote keep `.rt`:** `rattle/library/core/src/ptr/volatile.rt` and
@@ -51,7 +65,8 @@ the environment variables such as `RATTLE_HOME`, the container images, and this 
 # Build once (slow), then use anywhere
 docker build -f wardeo/container/Containerfile --target toolchain -t wardeo/rattle:dev .
 
-# Or skip the bootstrap: take a compiler you already built
+# Or skip the bootstrap: take a compiler you already built from this source, or from later source.
+# One from upstream, or from before `.wdo`, can't read those files. Run ./bootstrap.sh build/rattle with it first.
 docker build -f wardeo/container/Containerfile --target toolchain \
   --build-arg COMPILER_FROM=prebuilt --build-context prebuilt=/dir/with/rattle -t wardeo/rattle:dev .
 
@@ -67,11 +82,11 @@ escalation, and no network.
 **Caches are never shared between checkouts.** Rattle's proof cache (antt's) trusts whatever it finds, so the
 entry point gives each project path its own Bazel output base.
 
-Everything is downloaded over HTTPS only. The first Wardeo build host blocks plain HTTP, and the Debian image
-handles that.
+Everything is downloaded over HTTPS only, so the images also build where plain HTTP is blocked.
 
 `Containerfile.wolfi` builds the same thing on Chainguard's [Wolfi](https://github.com/wolfi-dev). **Status:
-NOT RUN.** Use the Debian file until the Wolfi one has bootstrapped once.
+NOT RUN,** and neither has the Debian one been, with the source as it is now. Use the Debian file until the Wolfi
+one has bootstrapped once.
 
 ## Security checks (`wardeo/security/`)
 
@@ -115,5 +130,7 @@ The real gaps in the language and compiler:
 | No outside crates (tokio, rustls, serde and the rest) | Most real Rust services cannot be ported | Design question, not yet decided |
 | No way to name who is on a connection, or who made an output | Each program invents its own, and can't tell a checked name from a claimed one | Written, and NOT RUN: [`rattle/library/identity`](../rattle/library/identity/README.md) and `identity_net`. A verifier has to run before a stream counts as identified. It checks no signature, since the language has none, and nothing in the build writes the record yet |
 
-Any change to this fork touches what the language's proofs rely on. Each one ships with its own tests and a
-`malcontent diff` against upstream, and nothing here is offered back upstream without review.
+Any change to this fork touches what the language's proofs rely on. Before a release,
+each one must have its own tests, and pass them, and the compiler must pass a `malcontent diff` against upstream's.
+**Both are NOT RUN so far,** since no compiler has been built from this source. Nothing here is offered back
+upstream without review.

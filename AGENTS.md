@@ -1,6 +1,6 @@
 # Working with this repository
 
-The Wardeo language is a Rust-like language whose contracts and proofs are written in AnTT, a proof assistant. It is Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic, and its compiler and folders are still named `rattle`. Neither is Rust, Lean or Agda, so read the matching skill before you write any.
+The Wardeo language is a Rust-like language whose contracts and proofs are written in AnTT, a proof assistant. It is Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic, and its compiler and folders are still named `rattle`. This file was modified by Wardeo, 2026-12-21. Neither is Rust, Lean or Agda, so read the matching skill before you write any.
 
 | To write | Read |
 |---|---|

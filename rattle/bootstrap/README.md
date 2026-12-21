@@ -1,5 +1,7 @@
 # Bootstrapping
 
+Modified by Wardeo, 2026-12-21.
+
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
 ## Stages

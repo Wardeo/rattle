@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # Fails if the library has an intrinsic that the reference lacks, or the reference has an intrinsic
 # that the backend lacks. It compares only names. Of std's system calls the reference has
