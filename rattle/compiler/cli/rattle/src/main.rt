@@ -89,7 +89,8 @@ fn run() -> Result<(), String>
     clearance::check(&arguments)?;
     known_logic::set_cleared(clearance::logic_files(&arguments));
 
-    // The step may yet find a file that isn't cleared, and that must not cost an earlier output.
+    // The step may yet find a file that isn't cleared, and that must not cost an earlier output. For an
+    // incremental build this does nothing, since what its last good round made has to stay.
     let earlier = disk::set_aside(&arguments)?;
     let outcome = run_step(&arguments);
     let Some(report) = refusal() else {

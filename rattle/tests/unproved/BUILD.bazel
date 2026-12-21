@@ -191,3 +191,10 @@ logic_test(
     data = ["clear.sh"],
     program = "clearance_of_proofs.sh",
 )
+
+logic_test(
+    name = "listing_test",
+    size = "small",
+    compiler = "//compiler/cli/listing",
+    program = "listing.sh",
+)

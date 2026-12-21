@@ -6,8 +6,9 @@
 //!
 //! Four programs use it. `rattle/` is the whole command, which also optimizes, proves and interprets,
 //! `bootstrap/` has only these steps, `verified/` has a spec of its own, and `listing/` serves a recheck.
-//! `rattle/` compiles only what `clearance` finds to be cleared. `bootstrap/` can't check that, and `listing/`
-//! asks for no clearance, so there each step that reads source is refused.
+//! `rattle/` compiles only what `clearance` finds to be cleared. The others can't check that. `bootstrap/`
+//! compiles without it, and `listing/` refuses each of `bootstrap/`'s steps that reads source. But
+//! `listing mir` and `verified/` take their sources from standard input, and ask for no clearance.
 //! Only this folder's crates write files or print errors. The others have no spec, but for the verdict's
 //! executable.
 

@@ -11,7 +11,7 @@ use super::sources::Finding;
 use super::specialized::{Export, Specialized};
 use base::ItemId;
 use cli::arguments::{Arguments, has_name};
-use cli::{disk, steps};
+use cli::{clearance, disk, steps};
 use driver::Loaded;
 use limits::FILES_PER_LOOK;
 use object::Object;
@@ -93,17 +93,26 @@ pub fn run(
     pool: &Pool,
 ) -> Result<Vec<Arc<Object>>, String> {
     look(listed, crates, pool);
-    if update(&*listed, crates, bases, offered, pool)? {
+    let are_specialized = update(&*listed, crates, bases, offered, pool)?;
+
+    // Whatever a crate made of it, no round passes while one of its files is refused.
+    if let Some(report) = clearance::refusal() {
+        return Err(report);
+    }
+    if are_specialized {
         objects_of(crates)
     } else {
         fresh::objects(listed, crates, arguments, pool)
     }
 }
 
-/// Finds the files that have changed, in every crate at once.
+/// Finds the files that have changed, in every crate at once. First it reads the clearance and its time again,
+/// and that holds for all of them.
 #[never_panics]
 #[unconfined]
 pub fn look(listed: &[Crate<'_>], crates: &mut Vec<Option<Kept>>, pool: &Pool) {
+    clearance::look_again();
+
     let mut tasks = Vec::new();
     for (position, kept) in crates.iter().enumerate() {
         let count = kept.as_ref().map_or(0, |it| it.watched());

@@ -12,13 +12,17 @@ use super::kept::Kept;
 use super::round::{self, Bases};
 use super::specialized::Export;
 use cli::arguments::Arguments;
+use cli::clearance;
+use cli::disk::{self, Earlier};
 use driver::Scratches;
 use limits::{
     WATCH_GLANCE_FILES, WATCH_GLANCE_MILLISECONDS, WATCH_LONGEST_LOOK_MILLISECONDS,
     WATCH_PAUSE_MILLISECONDS, WATCH_PAUSE_PER_LOOK,
 };
+use object::Object;
 use pool::Pool;
 use std::io::{self, Read, Write};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -30,6 +34,7 @@ pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Resu
         bases: Bases::new(),
         offered: Vec::new(),
         executable: Executable::new(arguments.output),
+        has_moved: false,
         edited: Vec::new(),
     };
     let scratches = Scratches::new();
@@ -39,7 +44,12 @@ pub fn run(arguments: &Arguments<'_>, listed: &[Crate<'_>], pool: &Pool) -> Resu
     }
 
     let outcome = build.serve(arguments, listed, pool);
-    let cleaned = build.executable.clean_up();
+    let cleaned = if build.has_moved {
+        build.executable.clean_up()
+    } else {
+        // What has that name is from a build that was killed, and may be the only good executable.
+        Ok(())
+    };
 
     // The process is about to exit, so freeing this would only waste time.
     std::mem::forget(build);
@@ -54,6 +64,8 @@ struct Build {
     /// What the crates exported when they were last specialized.
     offered: Vec<Export>,
     executable: Executable,
+    /// Whether some round has set an executable aside.
+    has_moved: bool,
     /// The files that were edited last, which are likely to be again: each one's crate and position.
     edited: Vec<(usize, usize)>,
 }
@@ -163,31 +175,68 @@ impl Build {
         listed: &[Crate<'_>],
         pool: &Pool,
     ) -> Result<(), String> {
-        self.executable.set_aside()?;
+        let axioms = disk::set_axioms_aside(arguments.output)?;
+        let was_there = match self.executable.set_aside() {
+            Ok(was_there) => was_there,
+            Err(report) => {
+                // The first error is the one to tell of.
+                let _ = axioms.put_back();
+                return Err(report);
+            }
+        };
+        self.has_moved |= was_there;
 
-        let objects = round::run(
+        let objects = match self.compile(arguments, listed, pool) {
+            Ok(objects) => objects,
+            Err(report) => {
+                if clearance::refusal().is_none() {
+                    axioms.remove()?;
+                    return Err(report);
+                }
+                return Err(match self.restore(was_there, &axioms) {
+                    Ok(()) => report,
+                    Err(error) => format!("{report}\n{error}"),
+                });
+            }
+        };
+        axioms.remove()?;
+
+        let outcome = self.executable.link(objects, arguments, pool);
+        if outcome.is_err() && self.forget_patched() {
+            let objects = self.compile(arguments, listed, pool)?;
+            self.executable.link(objects, arguments, pool)?;
+        } else {
+            outcome?;
+        }
+        super::note_unproved()
+    }
+
+    #[never_panics]
+    #[unconfined]
+    fn compile(
+        &mut self,
+        arguments: &Arguments<'_>,
+        listed: &[Crate<'_>],
+        pool: &Pool,
+    ) -> Result<Vec<Arc<Object>>, String> {
+        round::run(
             listed,
             &mut self.crates,
             &mut self.bases,
             &mut self.offered,
             arguments,
             pool,
-        )?;
-        let outcome = self.executable.link(objects, arguments, pool);
-        if outcome.is_err() && self.forget_patched() {
-            let objects = round::run(
-                listed,
-                &mut self.crates,
-                &mut self.bases,
-                &mut self.offered,
-                arguments,
-                pool,
-            )?;
-            self.executable.link(objects, arguments, pool)?;
-        } else {
-            outcome?;
+        )
+    }
+
+    /// After a round that was refused, the outputs are as they were before it. No link has touched them yet.
+    #[never_panics]
+    #[unconfined]
+    fn restore(&self, was_there: bool, axioms: &Earlier) -> Result<(), String> {
+        if was_there {
+            self.executable.put_back()?;
         }
-        super::note_unproved()
+        axioms.put_back()
     }
 
     /// Copies that nothing wants any more may be to blame for a failed link.

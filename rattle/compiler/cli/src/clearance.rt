@@ -167,7 +167,8 @@ fn below(section: &str, folder: &str) -> String {
     }
 }
 
-/// An incremental build calls this in each round, before it looks at its sources.
+/// An incremental build calls this once before each look at its sources, while no other thread reads any. So one
+/// round holds for every crate and every file of that look.
 #[unconfined]
 pub fn look_again() {
     let (tokens, until) = match &*GATE.lock() {
@@ -237,6 +238,10 @@ pub struct Cleared<'a> {
 impl<'a> Cleared<'a> {
     pub fn new(krate: &'a str) -> Self {
         Cleared { krate }
+    }
+
+    pub fn krate(&self) -> &'a str {
+        self.krate
     }
 }
 
@@ -583,7 +588,7 @@ fn check_sections(arguments: &Arguments<'_>, listed: &Listed) -> Result<(), Stri
                 check_section(&format!("crate {name}"), listed)?;
             }
         }
-        // Only a look at some crate's source checks the time again.
+        // The time is checked again in each round, but only a source file is refused for it.
         if arguments.is_incremental && !has_source {
             return Err(String::from(
                 "error: `--incremental` and `--watch` need a crate that isn't already built",
@@ -608,6 +613,18 @@ fn check_section(section: &str, listed: &Listed) -> Result<(), String> {
         &format!("no clearance has a section `{section}`"),
         CLEAR_AGAIN,
     ))
+}
+
+/// For a program that can't check a clearance. It refuses each step that reads source, before that touches its
+/// outputs.
+pub fn refuse_source(arguments: &Arguments<'_>) -> Result<(), String> {
+    if reads_source(arguments) {
+        return Err(refuse(
+            "NOT-RUN (this program can't check a clearance)",
+            "use `rattle` for this step.",
+        ));
+    }
+    Ok(())
 }
 
 /// Whether the step is given its crate's root. Each other step reads only the logic, and files that a step wrote.

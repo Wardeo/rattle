@@ -1,13 +1,15 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! `bootstrap`'s steps, and three for rechecking a verdict. `bootstrap/recheck/listing.sh` builds it with antt.
+//! `bootstrap`'s steps that read no source, and three for rechecking a verdict. `bootstrap/recheck/listing.sh`
+//! builds it with antt.
 //!
 //!     listing mir .. < SOURCES > MIR
 //!     listing file|terms CRATES < MIR
 //!
-//! The first is `verified`'s own. The others cut a file of MIR down to the items that a verdict lists, and
-//! write that as a file or as antt's terms. Each line of CRATES has the ids of one crate's items, in order.
+//! The first is `verified`'s own. Like that program, it checks no clearance, so nothing says that its sources
+//! were cleared. The others cut a file of MIR down to the items that a verdict lists, and write that as a file
+//! or as antt's terms. Each line of CRATES has the ids of one crate's items, in order.
 
 #![targets("x86_64-linux")]
 
@@ -17,6 +19,7 @@ mod terms;
 
 use base::IdVec;
 use cli::arguments::Arguments;
+use cli::clearance;
 use cli::mir_file::MirFile;
 use codegen::{Named, Unit};
 use options::Options;
@@ -38,6 +41,7 @@ fn run(words: &[String]) -> Result<(), String> {
         "file" | "terms" => cut(words)?,
         _ => {
             let arguments = Arguments::parse(words)?;
+            clearance::refuse_source(&arguments)?;
             cli::disk::remove_old_output(arguments.output)?;
             return cli::compile(&arguments, &Pool::new(arguments.threads.unwrap_or(1)));
         }

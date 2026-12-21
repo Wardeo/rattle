@@ -13,6 +13,7 @@ from std.List use List, [], ◌∷◌
 abbrev pub allowances : List (String × Allowance)
 allowances = [
   ("", allocations),
+  ("answer_questions", unrestricted),
   ("assembly::effect_of_intrinsic", no_more),
   ("bodies::accepted", calls_named [ "write" ]),
   ("bodies::as_one", calls_named [ "close", "fstat", "openat", "read" ]),
@@ -38,6 +39,7 @@ allowances = [
   ("build::executable::impl-Executable::open", calls_named [ "openat" ]),
   ("build::executable::impl-Executable::patch",
       calls_named [ "close", "openat", "pwrite64", "renameat2" ]),
+  ("build::executable::impl-Executable::put_back", calls_named [ "renameat2" ]),
   ("build::executable::impl-Executable::set_aside",
       calls_named [ "newfstatat", "renameat2", "statx" ]),
   ("build::executable::impl-Executable::take_patchable",

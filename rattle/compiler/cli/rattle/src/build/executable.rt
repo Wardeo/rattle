@@ -37,15 +37,26 @@ impl Executable {
         }
     }
 
-    /// Call this first, so that the old executable can't pass for that of a build that fails or crashes.
+    /// Call this first, so that the old executable can't pass for that of a build that fails or crashes. Says
+    /// whether there was one.
     #[never_panics]
     #[unconfined]
-    pub fn set_aside(&self) -> Result<(), String> {
+    pub fn set_aside(&self) -> Result<bool, String> {
         if !fs::metadata(&self.path).is_ok_and(|old| old.is_file()) {
-            return Ok(());
+            return Ok(false);
         }
-        fs::rename(&self.path, &self.partial).map_err(|error| disk::cannot(
-            "move", &self.path, &error,
+        match fs::rename(&self.path, &self.partial) {
+            Ok(()) => Ok(true),
+            Err(error) => Err(disk::cannot("move", &self.path, &error)),
+        }
+    }
+
+    /// Only for what this build's [`Self::set_aside`] has moved, and before any [`Self::link`].
+    #[never_panics]
+    #[unconfined]
+    pub fn put_back(&self) -> Result<(), String> {
+        fs::rename(&self.partial, &self.path).map_err(|error| disk::cannot(
+            "restore", &self.path, &error,
         ))
     }
 

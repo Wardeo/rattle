@@ -79,8 +79,8 @@ impl Sources {
 
     /// Looks at those in this range. It reads a file whose times are the same, but too recent to trust.
     ///
-    /// First it reads the clearance and its time again. If anything about them has changed, so may what is
-    /// cleared, and each file counts as moved.
+    /// If the clearance or its time has changed since the files were read, so may what is cleared, and each one
+    /// counts as moved.
     #[never_panics]
     #[unconfined]
     pub fn look_at(
@@ -89,7 +89,6 @@ impl Sources {
         session: &Session,
         root: &str,
     ) -> Vec<(usize, Finding)> {
-        clearance::look_again();
         let has_other_clearance = clearance::round() != self.round;
         let files = Cleared::new(self.krate.as_str());
 
@@ -146,6 +145,16 @@ impl Sources {
     }
 
     #[never_panics]
+    fn note_all_moved(&mut self) {
+        for file in self.files.iter_mut() {
+            file.has_moved = true;
+        }
+        for folder in self.folders.iter_mut() {
+            folder.0.has_moved = true;
+        }
+    }
+
+    #[never_panics]
     fn watched(&self, position: usize) -> Option<&Watched> {
         match position.checked_sub(self.files.len()) {
             None => self.files.get(position),
@@ -168,6 +177,10 @@ impl Sources {
     pub fn refresh(&mut self, session: &mut Session, listed: &Crate<'_>, pool: &Pool) -> bool {
         self.krate = String::from(listed.name);
         let (long_ago, round) = (long_ago(), clearance::round());
+        if round != self.round {
+            // A look may not have covered them all in this round, and settled files aren't read otherwise.
+            self.note_all_moved();
+        }
         let has_other_error = self.read_changes(session, listed.path, long_ago) == Change::Structure
             && self.load(session, listed, long_ago, pool);
         self.round = round;
@@ -341,6 +354,10 @@ fn confirm(
     long_ago: i64,
 ) -> Finding {
     if !session.is_as_read(&files, root, position) {
+        return Finding::Moved;
+    }
+    // The session does without a file that an `include_str!` can't read, even if that was refused.
+    if clearance::settle(files.krate()).is_err() {
         return Finding::Moved;
     }
     let is_old = matches!(file.seen, Some(it) if it.seconds < long_ago);

@@ -22,9 +22,12 @@ use sparse_file::write_rope;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const BUFFER_BYTES: usize = 64 << 10;
+
+/// The files that this process has written, so that a refused step removes no other one's.
+static WRITTEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Its items are decoded on first use.
 #[unconfined]
@@ -337,7 +340,13 @@ fn append_from(path: &str, start: u64, bytes: &mut Vec<u8>) -> io::Result<usize>
 
 #[unconfined]
 pub fn write(path: &str, bytes: &[u8]) -> Result<(), String> {
-    fs::write(path, bytes).map_err(|error| cannot("write", path, &error))
+    write_bytes(path, bytes).map_err(|error| cannot("write", path, &error))
+}
+
+#[unconfined]
+fn write_bytes(path: &str, bytes: &[u8]) -> io::Result<()> {
+    let mut file = create(path)?;
+    file.write_all(bytes)
 }
 
 /// Removes an earlier run's output, so that it can't outlive a step that fails or crashes.
@@ -380,22 +389,41 @@ fn is_old_output(path: &str) -> Result<bool, String> {
 /// get their own back. Otherwise they go, as [`remove_old`] says.
 #[derive(Drop)]
 pub struct Earlier {
-    /// Each with whether there was such a file.
-    outputs: Vec<(String, bool)>,
+    /// Each with the name that its file has for now, if there was one.
+    outputs: Vec<(String, Option<String>)>,
 }
 
-/// Moves what the step would replace out of its way.
+/// Moves what the step would replace out of its way. An incremental build does that itself, in each round.
 #[unconfined]
 pub fn set_aside(arguments: &Arguments<'_>) -> Result<Earlier, String> {
+    if arguments.is_incremental {
+        // It fails for a source file, as below.
+        is_old_output(arguments.output)?;
+        return Ok(Earlier { outputs: Vec::new() });
+    }
+
     let mut paths = vec![String::from(arguments.output), axioms_beside(arguments.output)];
     if let Some(path) = arguments.codegen_output {
         paths.push(String::from(path));
     }
+    if let Some(path) = arguments.export_output {
+        paths.push(String::from(path));
+    }
+    move_all_aside(paths)
+}
 
+/// Moves only the list of axioms that a verdict left beside an executable.
+#[unconfined]
+pub fn set_axioms_aside(executable: &str) -> Result<Earlier, String> {
+    move_all_aside(vec![axioms_beside(executable)])
+}
+
+#[unconfined]
+fn move_all_aside(paths: Vec<String>) -> Result<Earlier, String> {
     let mut earlier = Earlier { outputs: Vec::new() };
     for path in paths {
         match move_aside(path.as_str()) {
-            Ok(was_there) => earlier.outputs.push((path, was_there)),
+            Ok(name) => earlier.outputs.push((path, name)),
             Err(report) => {
                 // The first error is the one to tell of.
                 let _ = earlier.put_back();
@@ -406,34 +434,76 @@ pub fn set_aside(arguments: &Arguments<'_>) -> Result<Earlier, String> {
     Ok(earlier)
 }
 
+/// Gives its new name, if there is such a file.
 #[unconfined]
-fn move_aside(path: &str) -> Result<bool, String> {
+fn move_aside(path: &str) -> Result<Option<String>, String> {
     if !is_old_output(path)? {
-        return Ok(false);
+        return Ok(None);
     }
-    match fs::rename(path, &aside(path)) {
-        Ok(()) => Ok(true),
-        // Another build may have removed it.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(cannot("move", path, &error)),
+
+    let name = reserve_aside(path)?;
+    match fs::rename(path, &name) {
+        Ok(()) => Ok(Some(name)),
+        Err(error) => {
+            // The first error is the one to tell of.
+            let _ = fs::remove_file(&name);
+            if error.kind() == io::ErrorKind::NotFound {
+                // Another build may have removed it.
+                Ok(None)
+            } else {
+                Err(cannot("move", path, &error))
+            }
+        }
     }
 }
 
-/// An earlier output's name while a step runs.
-fn aside(path: &str) -> String {
-    format!("{path}.earlier")
+/// Makes an empty file for an earlier output to replace, under a name that no file has. A step that was killed
+/// may have left its earlier output, which can be the only good one.
+#[unconfined]
+fn reserve_aside(path: &str) -> Result<String, String> {
+    for number in 0..u32::MAX {
+        let name = aside(path, number);
+        match create_executable(&name) {
+            Ok(_file) => return Ok(name),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(cannot("create", &name, &error)),
+        }
+    }
+    Err(format!("error: every name for the earlier {path} is taken"))
+}
+
+/// An earlier output's name while a step runs. Each further one is for when those before it are taken.
+fn aside(path: &str, number: u32) -> String {
+    if number == 0 {
+        format!("{path}.earlier")
+    } else {
+        format!("{path}.{number}.earlier")
+    }
+}
+
+fn note_written(path: &str) {
+    if !is_written(path) {
+        WRITTEN.lock().push(String::from(path));
+    }
+}
+
+fn is_written(path: &str) -> bool {
+    WRITTEN.lock().iter().any(|it| it.as_str() == path)
 }
 
 impl Earlier {
-    /// Leaves the outputs as they were before the step.
+    /// Leaves the outputs as they were before the step. If there was none, and another process has written one
+    /// since, that one stays.
     #[unconfined]
     pub fn put_back(&self) -> Result<(), String> {
-        for (path, was_there) in &self.outputs {
-            if !*was_there {
-                remove_old(path)?;
+        for (path, name) in &self.outputs {
+            let Some(name) = name else {
+                if is_written(path) {
+                    remove_old(path)?;
+                }
                 continue;
-            }
-            match fs::rename(&aside(path), path) {
+            };
+            match fs::rename(name, path) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
                     return Err(cannot("restore", path, &error));
                 }
@@ -445,13 +515,13 @@ impl Earlier {
 
     #[unconfined]
     pub fn remove(&self) -> Result<(), String> {
-        for (path, was_there) in &self.outputs {
-            if !*was_there {
+        for (_, name) in &self.outputs {
+            let Some(name) = name else {
                 continue;
-            }
-            match fs::remove_file(&aside(path)) {
+            };
+            match fs::remove_file(name) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                    return Err(cannot("remove", path, &error));
+                    return Err(cannot("remove", name, &error));
                 }
                 _ => {}
             }
@@ -512,7 +582,9 @@ pub fn end_executable(
     let outcome = outcome.and_then(|()| fs::rename(partial, path).map_err(|error| cannot(
         "write", path, &error,
     )));
-    if outcome.is_err() {
+    if outcome.is_ok() {
+        note_written(path);
+    } else {
         let _ = remove_old(partial);
     }
     outcome
@@ -552,11 +624,13 @@ fn write_each_and_tail(path: &str, head: &[Vec<u8>], tail: &[u8]) -> io::Result<
 
 #[unconfined]
 fn create(path: &str) -> io::Result<File> {
-    OpenOptions::new()
+    let file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
-        .open(path)
+        .open(path)?;
+    note_written(path);
+    Ok(file)
 }
 
 /// A file of the specs or the proofs has to be cleared.
