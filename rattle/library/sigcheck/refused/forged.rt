@@ -1,0 +1,10 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! A signer made without a signature must not compile.
+
+use sigcheck::Signer;
+
+pub fn forge() -> Signer {
+    Signer { key: [0; 32] }
+}

@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "crates": {
+    "block-buffer": {
+      "version": "0.10.4",
+      "sha256": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "cfg-if": {
+      "version": "1.0.4",
+      "sha256": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "cpufeatures": {
+      "version": "0.2.17",
+      "sha256": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "crypto-common": {
+      "version": "0.1.7",
+      "sha256": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "curve25519-dalek": {
+      "version": "4.1.3",
+      "sha256": "97fb8b7c4503de7d6ae7b42ab72a5a59857b4c937ec27a3d4539dba95b5ab2be",
+      "licence": "BSD-3-Clause",
+      "advisories": ["RUSTSEC-2026-0620"], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "digest": {
+      "version": "0.10.7",
+      "sha256": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "ed25519": {
+      "version": "2.2.3",
+      "sha256": "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53",
+      "licence": "Apache-2.0 OR MIT",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "ed25519-dalek": {
+      "version": "2.2.0",
+      "sha256": "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9",
+      "licence": "BSD-3-Clause",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "fiat-crypto": {
+      "version": "0.2.9",
+      "sha256": "28dea519a9695b9977216879a3ebfddf92f1c08c05d984f8996aecd6ecdc811d",
+      "licence": "MIT OR Apache-2.0 OR BSD-1-Clause",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "generic-array": {
+      "version": "0.14.7",
+      "sha256": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
+      "licence": "MIT",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "sha2": {
+      "version": "0.10.9",
+      "sha256": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "signature": {
+      "version": "2.2.0",
+      "sha256": "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de",
+      "licence": "Apache-2.0 OR MIT",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "subtle": {
+      "version": "2.6.1",
+      "sha256": "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292",
+      "licence": "BSD-3-Clause",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    },
+    "typenum": {
+      "version": "1.20.0",
+      "sha256": "40ce102ab67701b8526c123c1bab5cbe42d7040ccfd0f64af1a385808d2f43de",
+      "licence": "MIT OR Apache-2.0",
+      "advisories": [], "accepted_advisories": [],
+      "status": "NOT APPROVED", "approver": null, "approved_at": null, "reason": null
+    }
+  }
+}

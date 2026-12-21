@@ -1,0 +1,144 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! The formats and the settings. Whole exchanges, with signatures, are in tests/handshake.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::time::Duration;
+
+use crate::message::{
+    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, HEAD_LEN, SIGNED_MAX_LEN, Statement, answer_len, read_challenge,
+    signed_message, write_challenge,
+};
+use crate::{Channel, KeyProof, LONGEST_LIMIT, Peer, are_loopback};
+
+const IDENTITY: &str = "lab::model::org::agent-00000000::k0123456789abcdef0123456789abcdef";
+
+const LISTENER_NONCE: &[u8; 32] = &[1; 32];
+const PEER_NONCE: &[u8; 32] = &[2; 32];
+const KEY: &[u8; 32] = &[3; 32];
+
+fn statement<'a>(audience: &'a str, purpose: &'a str, identity: &'a str) -> Statement<'a> {
+    Statement { listener_nonce: LISTENER_NONCE, peer_nonce: PEER_NONCE, audience, purpose, identity, key: KEY }
+}
+
+/// Whether the two statements' bytes are the same.
+fn are_same(left: &Statement<'_>, right: &Statement<'_>) -> bool {
+    let (mut left_out, mut right_out) = ([0; SIGNED_MAX_LEN], [0; SIGNED_MAX_LEN]);
+    signed_message(left, &mut left_out).unwrap() == signed_message(right, &mut right_out).unwrap()
+}
+
+/// These bytes are the format. A client in any language has to sign exactly them.
+#[test]
+fn the_signed_bytes_are_fixed() {
+    let mut out = [0; SIGNED_MAX_LEN];
+    let message = signed_message(&statement("listener", "control", IDENTITY), &mut out).unwrap();
+    let rest = message.strip_prefix(b"wardeo identity proof 1\0").unwrap();
+    let rest = rest.strip_prefix(&[1u8; 32]).unwrap();
+    let rest = rest.strip_prefix(&[2u8; 32]).unwrap();
+    let rest = rest.strip_prefix(b"\x08listener\x07control").unwrap();
+    let rest = rest
+        .strip_prefix(b"\x42lab::model::org::agent-00000000::k0123456789abcdef0123456789abcdef")
+        .unwrap();
+    let rest = rest.strip_prefix(&[32u8]).unwrap();
+    assert!(rest == &[3u8; 32]);
+}
+
+#[test]
+fn each_part_changes_the_signed_bytes() {
+    let first = statement("listener", "control", IDENTITY);
+    assert!(are_same(&first, &first));
+    assert!(!are_same(&first, &Statement { listener_nonce: &[9; 32], ..first }));
+    assert!(!are_same(&first, &Statement { peer_nonce: &[9; 32], ..first }));
+    assert!(!are_same(&first, &Statement { listener_nonce: PEER_NONCE, peer_nonce: LISTENER_NONCE, ..first }));
+    assert!(!are_same(&first, &Statement { audience: "listenes", ..first }));
+    assert!(!are_same(&first, &Statement { purpose: "contrpl", ..first }));
+    assert!(!are_same(&first, &Statement { identity: "lab", ..first }));
+    assert!(!are_same(&first, &Statement { key: &[9; 32], ..first }));
+    // The lengths keep one part from running into the next.
+    assert!(!are_same(&statement("ab", "c", IDENTITY), &statement("a", "bc", IDENTITY)));
+}
+
+#[test]
+fn nothing_is_signed_for_a_part_that_does_not_fit() {
+    let long = [b'a'; 193];
+    let long = core::str::from_utf8(&long).unwrap();
+    let mut out = [0; SIGNED_MAX_LEN];
+    for name in ["", "Upper", "two words", "-", long] {
+        assert!(signed_message(&statement(name, "control", IDENTITY), &mut out).is_none());
+        assert!(signed_message(&statement("listener", name, IDENTITY), &mut out).is_none());
+        assert!(KeyProof::new(&[], name, "control", Channel::Loopback).is_none());
+        assert!(KeyProof::new(&[], "listener", name, Channel::Loopback).is_none());
+    }
+    assert!(signed_message(&statement("listener", "control", ""), &mut out).is_none());
+    assert!(signed_message(&statement("listener", "control", long), &mut out).is_none());
+}
+
+#[test]
+fn a_challenge_reads_back() {
+    let mut out = [0; CHALLENGE_LEN];
+    assert!(write_challenge(&[7; 32], &mut out).unwrap().len() == CHALLENGE_LEN);
+    assert!(read_challenge(&out) == Some([7; 32]));
+    assert!(read_challenge(&[7; CHALLENGE_LEN]).is_none());
+}
+
+#[test]
+fn an_answer_reads_back_only_whole() {
+    let answer = Answer { identity: IDENTITY, key: [3; 32], peer_nonce: [2; 32], signature: [4; 64] };
+    let mut out = [0; ANSWER_MAX_LEN];
+    let len = answer.write(&mut out).unwrap().len();
+    let whole = out.get(..len).unwrap();
+
+    let read = Answer::read(whole).unwrap();
+    assert!(read.identity == IDENTITY);
+    assert!(read.key == [3; 32]);
+    assert!(read.peer_nonce == [2; 32]);
+    assert!(read.signature == [4; 64]);
+
+    for cut in 0..len {
+        assert!(Answer::read(out.get(..cut).unwrap()).is_none());
+    }
+    // One byte too many, and then all of the buffer.
+    assert!(Answer::read(out.get(..len.wrapping_add(1)).unwrap()).is_none());
+    assert!(Answer::read(&out).is_none());
+}
+
+#[test]
+fn an_answer_states_a_length_that_an_identity_can_have() {
+    let head = |len: u8| [b'w', b'i', b'd', b'-', b'a', b'n', b's', b'1', len];
+    assert!(answer_len(&head(1)) == Some(138));
+    assert!(answer_len(&head(192)) == Some(ANSWER_MAX_LEN));
+    for len in [0, 193, 255] {
+        assert!(answer_len(&head(len)).is_none());
+    }
+    assert!(answer_len(b"wid-ans2\x01").is_none());
+    assert!(answer_len(b"wid-ans1").is_none());
+    assert!(answer_len(b"wid-ans1\x01\x01").is_none());
+    assert!(answer_len(&[]).is_none());
+    assert!(HEAD_LEN == 9);
+}
+
+#[test]
+fn only_loopback_counts_as_loopback() {
+    let at = |ip: IpAddr| SocketAddr::new(ip, 1);
+    let here = at(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+    // An address that is kept for documentation.
+    let away = at(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)));
+    let here_v6 = at(IpAddr::V6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1)));
+    assert!(are_loopback(here, here));
+    assert!(are_loopback(here_v6, here_v6));
+    assert!(!are_loopback(here, away));
+    assert!(!are_loopback(away, here));
+    assert!(!are_loopback(away, away));
+}
+
+#[test]
+fn the_time_limit_has_bounds() {
+    let peers = [Peer { key: [3; 32], org: "org", name: "agent-00000000" }];
+    let proof = KeyProof::new(&peers, "listener", "control", Channel::Loopback).unwrap();
+    assert!(proof.with_limit(Duration::ZERO).is_none());
+    assert!(proof.with_limit(Duration::from_secs(61)).is_none());
+    assert!(proof.with_limit(Duration::MAX).is_none());
+    assert!(proof.with_limit(LONGEST_LIMIT).is_some());
+    assert!(proof.with_limit(Duration::from_millis(1)).is_some());
+}

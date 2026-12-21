@@ -1,0 +1,345 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whole exchanges over loopback, honest and not. It makes its keys as it runs. It exits with 0, or with the
+//! number of the first check that fails, or with 100 if a check couldn't be made.
+
+#![dialect(Rust)]
+
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::os::linux;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use identity::hardware::HardwareId;
+use identity_net::{IdentifiedListener, Refusal, Unkeyed};
+use identity_proof::message::{
+    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, LABEL, SIGNED_MAX_LEN, Statement, read_challenge, signed_message,
+};
+use identity_proof::{Channel, KeyProof, Peer, Rejected};
+
+#[rust_path = "sigcheck_test_signer"]
+extern "Rust" {
+    fn public_key(seed: &[u8], out: &mut [u8]) -> bool;
+    fn sign(seed: &[u8], message: &[u8], out: &mut [u8]) -> bool;
+}
+
+const AUDIENCE: &str = "listener";
+const PURPOSE: &str = "control";
+const ORG: &str = "example-org";
+const NAME: &str = "agent-00000000";
+/// Of a second listed peer.
+const OTHER_NAME: &str = "agent-11111111";
+
+/// Longer than any honest exchange takes here.
+const PATIENCE: Duration = Duration::from_secs(20);
+const SHORT_LIMIT: Duration = Duration::from_secs(1);
+
+/// A device's key pair.
+#[derive(Clone, Copy)]
+struct Device {
+    seed: [u8; 32],
+    key: [u8; 32],
+}
+
+/// The devices: two that are listed, and one that isn't.
+#[derive(Clone, Copy)]
+struct World {
+    listed: Device,
+    other: Device,
+    stranger: Device,
+}
+
+/// What the peer does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Act {
+    Honest,
+    /// Honest, but another model than the last time.
+    OtherModel,
+    Stranger,
+    /// Shows a listed key, and signs with its own.
+    WrongKey,
+    /// Shows the weak key that is listed, with the signature that would hold for every message.
+    WeakKey,
+    ListenerNonce,
+    PeerNonce,
+    Audience,
+    Purpose,
+    /// Signs one identity and sends another.
+    Identity,
+    /// Signs all but the label.
+    NoLabel,
+    HardwareId,
+    ReservedHardwareId,
+    Name,
+    Org,
+    FourSegments,
+    LongIdentity,
+    NoIdentity,
+    WrongAnswerLabel,
+    /// Closes before the last byte.
+    CutOff,
+    Replay,
+    Silent,
+    /// Sends a byte at a time.
+    Slow,
+}
+
+fn failure() -> io::Error {
+    io::Error::from(ErrorKind::InvalidData)
+}
+
+fn holds(it: bool) -> io::Result<()> {
+    if it { Ok(()) } else { Err(failure()) }
+}
+
+fn random() -> io::Result<[u8; 32]> {
+    let mut bytes = [0u8; 32];
+    holds(linux::getrandom(&mut bytes, 0) == 32)?;
+    Ok(bytes)
+}
+
+fn new_device() -> io::Result<Device> {
+    let seed = random()?;
+    let mut key = [0u8; 32];
+    holds(public_key(&seed, &mut key))?;
+    Ok(Device { seed, key })
+}
+
+/// The encoding of the identity point.
+fn weak_key() -> [u8; 32] {
+    let mut key = [0u8; 32];
+    key[0] = 1;
+    key
+}
+
+fn identity_text(model: &str, org: &str, name: &str, hardware_id: &str) -> String {
+    format!("example-lab::{model}::{org}::{name}::{hardware_id}")
+}
+
+/// The bytes that the peer sends in answer to this challenge.
+fn answer_to(listener_nonce: [u8; 32], act: Act, world: &World) -> io::Result<Vec<u8>> {
+    let device = if act == Act::Stranger { world.stranger } else { world.listed };
+    let shown_key = if act == Act::WeakKey { weak_key() } else { device.key };
+    let own_id = HardwareId::of_key(&shown_key);
+    let other_id = HardwareId::of_key(&world.other.key);
+    let hardware_id = match act {
+        Act::HardwareId => other_id.as_str(),
+        Act::ReservedHardwareId => identity::RESERVED_HARDWARE_ID,
+        _ => own_id.as_str(),
+    };
+    let model = if act == Act::OtherModel { "other-model" } else { "example-model" };
+    let org = if act == Act::Org { "other-org" } else { ORG };
+    let name = if act == Act::Name { OTHER_NAME } else { NAME };
+    let mut identity = identity_text(model, org, name, hardware_id);
+    if act == Act::FourSegments {
+        identity = format!("example-model::{org}::{name}::{hardware_id}");
+    }
+
+    let peer_nonce = random()?;
+    let flipped = |mut nonce: [u8; 32]| {
+        nonce[31] ^= 1;
+        nonce
+    };
+    let signed_listener_nonce = if act == Act::ListenerNonce { flipped(listener_nonce) } else { listener_nonce };
+    let signed_peer_nonce = if act == Act::PeerNonce { flipped(peer_nonce) } else { peer_nonce };
+    let statement = Statement {
+        listener_nonce: &signed_listener_nonce,
+        peer_nonce: &signed_peer_nonce,
+        audience: if act == Act::Audience { "another-listener" } else { AUDIENCE },
+        purpose: if act == Act::Purpose { "another-purpose" } else { PURPOSE },
+        identity: identity.as_str(),
+        key: &shown_key,
+    };
+    let mut buffer = [0u8; SIGNED_MAX_LEN];
+    let message = signed_message(&statement, &mut buffer).ok_or(failure())?;
+    let message = if act == Act::NoLabel { &message[LABEL.len()..] } else { message };
+
+    let mut signature = [0u8; 64];
+    let signer = if act == Act::WrongKey { world.stranger } else { device };
+    holds(sign(&signer.seed, message, &mut signature))?;
+    if act == Act::WeakKey {
+        // The base point, and then the scalar 1.
+        signature = [0u8; 64];
+        signature[..32].copy_from_slice(&[0x66; 32]);
+        signature[0] = 0x58;
+        signature[32] = 1;
+    }
+
+    let sent_identity = if act == Act::Identity {
+        identity_text("other-model", org, name, hardware_id)
+    } else {
+        identity.clone()
+    };
+    let answer = Answer { identity: sent_identity.as_str(), key: shown_key, peer_nonce, signature };
+    let mut out = [0u8; ANSWER_MAX_LEN];
+    let mut sent = answer.write(&mut out).ok_or(failure())?.to_vec();
+    match act {
+        // The ninth byte is the identity's length.
+        Act::LongIdentity => sent[8] = 193,
+        Act::NoIdentity => sent[8] = 0,
+        Act::WrongAnswerLabel => sent[7] = b'2',
+        Act::CutOff => sent.truncate(sent.len() - 1),
+        _ => {}
+    }
+    Ok(sent)
+}
+
+/// Runs the peer. Returns what it sent, and whether the listener then replied. If it didn't, it has closed.
+fn run_peer(address: SocketAddr, act: Act, world: World, recorded: Vec<u8>) -> io::Result<(Vec<u8>, bool)> {
+    let mut stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(PATIENCE))?;
+    let mut challenge = [0u8; CHALLENGE_LEN];
+    stream.read_exact(&mut challenge)?;
+    let nonce = read_challenge(&challenge).ok_or(failure())?;
+
+    let sent = match act {
+        Act::Silent => Vec::new(),
+        Act::Replay => recorded,
+        _ => answer_to(nonce, act, &world)?,
+    };
+    if act == Act::Slow {
+        for byte in sent.iter() {
+            // It fails once the listener has closed.
+            if stream.write_all(&[*byte]).is_err() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    } else {
+        stream.write_all(sent.as_slice())?;
+    }
+    match act {
+        Act::CutOff => stream.shutdown(std::net::Shutdown::Write)?,
+        Act::Honest | Act::OtherModel => stream.write_all(b"hello")?,
+        _ => {}
+    }
+
+    let mut reply = [0u8; 1];
+    let was_heard = match stream.read(&mut reply) {
+        Ok(count) => count == 1,
+        // A listener that closes with bytes unread resets the connection.
+        Err(error) if error.kind() == ErrorKind::ConnectionReset => false,
+        Err(error) => return Err(error),
+    };
+    Ok((sent, was_heard))
+}
+
+struct Exchange {
+    /// `None` if the peer was accepted.
+    refusal: Option<Rejected>,
+    sent: Vec<u8>,
+    was_heard: bool,
+    took: Duration,
+}
+
+fn exchange(
+    listener: &IdentifiedListener,
+    proof: &mut KeyProof<'_>,
+    world: World,
+    act: Act,
+    recorded: &[u8],
+) -> io::Result<Exchange> {
+    let address = listener.local_addr()?;
+    let recorded = recorded.to_vec();
+    let start = Instant::now();
+    let peer = thread::spawn(move || run_peer(address, act, world, recorded));
+    let outcome = listener.accept(Unkeyed::Allow, proof);
+    let took = start.elapsed();
+
+    let refusal = match outcome {
+        Ok(mut stream) => {
+            let identity = stream.identity();
+            holds(identity.org() == ORG && identity.name() == NAME && !identity.is_unkeyed())?;
+            // What follows the answer is still there to be read.
+            let mut greeting = [0u8; 5];
+            stream.read_exact(&mut greeting)?;
+            holds(&greeting == b"hello")?;
+            stream.write_all(b"k")?;
+            None
+        }
+        Err(Refusal::Verifier(reason)) => Some(reason),
+        Err(_) => return Err(failure()),
+    };
+    let (sent, was_heard) = peer.join().unwrap()?;
+    Ok(Exchange { refusal, sent, was_heard, took })
+}
+
+const REFUSED: [(Act, Rejected); 19] = [
+    (Act::Stranger, Rejected::NotListed),
+    (Act::WrongKey, Rejected::BadSignature),
+    (Act::WeakKey, Rejected::BadSignature),
+    (Act::ListenerNonce, Rejected::BadSignature),
+    (Act::PeerNonce, Rejected::BadSignature),
+    (Act::Audience, Rejected::BadSignature),
+    (Act::Purpose, Rejected::BadSignature),
+    (Act::Identity, Rejected::BadSignature),
+    (Act::NoLabel, Rejected::BadSignature),
+    (Act::HardwareId, Rejected::WrongHardwareId),
+    (Act::ReservedHardwareId, Rejected::WrongHardwareId),
+    (Act::Name, Rejected::WrongName),
+    (Act::Org, Rejected::WrongName),
+    (Act::FourSegments, Rejected::Malformed),
+    (Act::LongIdentity, Rejected::Malformed),
+    (Act::NoIdentity, Rejected::Malformed),
+    (Act::WrongAnswerLabel, Rejected::Malformed),
+    (Act::CutOff, Rejected::Io),
+    (Act::Replay, Rejected::BadSignature),
+];
+
+fn checks() -> io::Result<u8> {
+    let world = World { listed: new_device()?, other: new_device()?, stranger: new_device()? };
+    let peers = [
+        Peer { key: world.listed.key, org: ORG, name: NAME },
+        Peer { key: world.other.key, org: ORG, name: OTHER_NAME },
+        // Someone listed a weak key by mistake.
+        Peer { key: weak_key(), org: ORG, name: NAME },
+    ];
+    let mut proof = KeyProof::new(&peers, AUDIENCE, PURPOSE, Channel::Loopback).ok_or(failure())?;
+    let listener = IdentifiedListener::bind("127.0.0.1:0")?;
+
+    let honest = exchange(&listener, &mut proof, world, Act::Honest, &[])?;
+    if honest.refusal.is_some() || !honest.was_heard {
+        return Ok(1);
+    }
+    // The peer may claim any model. That changes nothing about who it is.
+    let other_model = exchange(&listener, &mut proof, world, Act::OtherModel, &[])?;
+    if other_model.refusal.is_some() || !other_model.was_heard {
+        return Ok(2);
+    }
+
+    for (index, (act, reason)) in REFUSED.iter().enumerate() {
+        let outcome = exchange(&listener, &mut proof, world, *act, honest.sent.as_slice())?;
+        if outcome.refusal != Some(*reason) || outcome.was_heard {
+            return Ok(10 + index as u8);
+        }
+    }
+
+    // One deadline covers the whole exchange, so neither can hold the listener.
+    let mut hasty = proof.with_limit(SHORT_LIMIT).ok_or(failure())?;
+    for (index, act) in [Act::Silent, Act::Slow].into_iter().enumerate() {
+        let outcome = exchange(&listener, &mut hasty, world, act, &[])?;
+        if outcome.refusal != Some(Rejected::TimedOut) || outcome.was_heard {
+            return Ok(40 + index as u8);
+        }
+        if outcome.took < SHORT_LIMIT || outcome.took > SHORT_LIMIT * 5 {
+            return Ok(50 + index as u8);
+        }
+    }
+
+    // An empty list refuses even an honest peer.
+    let mut closed = KeyProof::new(&[], AUDIENCE, PURPOSE, Channel::Loopback).ok_or(failure())?;
+    let outcome = exchange(&listener, &mut closed, world, Act::Stranger, &[])?;
+    if outcome.refusal != Some(Rejected::NotListed) {
+        return Ok(60);
+    }
+    Ok(0)
+}
+
+fn main() -> u8 {
+    match checks() {
+        Ok(status) => status,
+        Err(_) => 100,
+    }
+}

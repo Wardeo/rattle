@@ -1,0 +1,24 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+# The signer is for tests alone, so all that links it is too.
+package(default_testonly = True)
+
+# It has no verdict, since its own code calls the signer. ../verdict has one for a server.
+# Its tests need loopback, and the outside crates to be approved, so they run only when named.
+program_test(
+    name = "identity_proof_handshake",
+    interpret = False,
+    loopback = True,
+    proved = False,
+    rust_deps = ["//library/sigcheck/wrapper:sigcheck_test_signer"],
+    tags = ["manual"],
+    deps = [
+        "//library/identity",
+        "//library/identity_net",
+        "//library/identity_proof",
+        "//library/std",
+    ],
+)

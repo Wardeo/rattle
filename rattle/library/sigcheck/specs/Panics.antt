@@ -1,0 +1,13 @@
+-- Copyright 2026 Wardeo
+-- SPDX-License-Identifier: Apache-2.0
+
+-- When a function that reaches the wrapper may panic. It is always, but no proof can use that. So a panic of
+-- our own needs a proof, and only a call of the wrapper can pass this on. Follows the compiler's antt crate.
+
+pub WrapperMayPanic : Type 0
+WrapperMayPanic = Unit {0}
+
+-- The wrapper's axiom is right only if it is true. This has to stay private.
+is_true : WrapperMayPanic
+unfolding WrapperMayPanic
+is_true = tt

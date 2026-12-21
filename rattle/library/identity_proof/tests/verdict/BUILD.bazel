@@ -1,0 +1,41 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_binary")
+
+DEPS = [
+    "//library/identity",
+    "//library/identity_net",
+    "//library/identity_proof",
+    "//library/std",
+]
+
+# A whole server, with a verdict. `identity_proof_verdict.verdict.axioms` lists what that takes on trust.
+rattle_binary(
+    name = "identity_proof_verdict",
+    axioms = ["sigcheck"],
+    cc_deps = [],
+    tags = ["manual"],
+    deps = DEPS,
+)
+
+# The verdict admits to the one outside function, and to nothing else.
+sh_test(
+    name = "axioms_test",
+    size = "small",
+    srcs = ["axioms.sh"],
+    args = ["$(rootpaths :identity_proof_verdict)"],
+    data = [":identity_proof_verdict"],
+    tags = ["manual"],
+)
+
+# This leaves `sigcheck` out of its axioms, so it must be refused. //outside/tests:refusals.sh builds it.
+rattle_binary(
+    name = "hides_axioms",
+    axioms = ["hides_axioms"],
+    cc_deps = [],
+    root = "src/main.rt",
+    tags = ["manual"],
+    deps = DEPS,
+)

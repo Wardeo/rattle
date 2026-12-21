@@ -1,0 +1,11 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+# What //bazel:outside_crates.bzl reads.
+exports_files(
+    [
+        "Cargo.lock",
+        "approvals.json",
+    ],
+    visibility = ["//visibility:private"],
+)

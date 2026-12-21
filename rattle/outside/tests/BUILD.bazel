@@ -1,0 +1,29 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_library")
+load(":checks.bzl", "outside_checks")
+
+outside_checks(name = "checks")
+
+# The two below must be refused, so only refusals.sh builds them.
+
+# An outside crate, from a package that isn't its wrapper.
+rust_library(
+    name = "direct_dependency",
+    testonly = True,
+    srcs = ["direct_dependency.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = ["@outside//ed25519-dalek"],
+)
+
+# The wrapper, from a package that isn't its Rattle crate.
+rust_library(
+    name = "wrapper_dependency",
+    testonly = True,
+    srcs = ["direct_dependency.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = ["//library/sigcheck/wrapper:sigcheck_wrapper"],
+)
