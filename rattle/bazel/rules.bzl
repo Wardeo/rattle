@@ -83,7 +83,7 @@ def _run_source_step(ctx, step, extension, codegen_interfaces = [], other_output
     for option, file in other_outputs.items():
         arguments.add(option, file)
     arguments.add(ctx.file.root)
-    return _run_step(ctx, step, extension, arguments, ctx.files.srcs + interfaces + codegen_interfaces, other_outputs.values())
+    return _run_step(ctx, step, extension, arguments, ctx.files.srcs + ctx.files.included_files + interfaces + codegen_interfaces, other_outputs.values())
 
 def _for_constants(ctx):
     """The codegen interfaces that every step of the crate takes. Most crates need none, and wait for none."""
@@ -326,6 +326,7 @@ _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES |
     "crate_features": attr.string_list(doc = "The features for `cfg`. In a `.rt` file, a false one can't leave out a contract."),
     "debug_assertions": attr.bool(doc = "Whether its `.rs` files have them.", default = True),
     "deps": attr.label_list(doc = "The crates that it names.", providers = [CrateInfo]),
+    "included_files": attr.label_list(doc = "The files outside the folder of its root that its `include_str!`s may read.", allow_files = True),
     "keeps_tests": attr.bool(doc = "Whether it is another target's NAME.tests."),
     "proves_on_build": attr.bool(doc = "If False, only a theorem_test or a verdict checks its proofs.", default = True),
     "root": attr.label(doc = "The file of its root module.", allow_single_file = [".rs", ".rt"], mandatory = True),

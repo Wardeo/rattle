@@ -1,13 +1,15 @@
 -- Copyright 2026 Wardeo
 -- SPDX-License-Identifier: Apache-2.0
 
--- The functions of `ptr/volatile.rt`. Each is `write`, and then a `black_box` of the pointer.
+-- The functions of `ptr/volatile.rt`. Each is a `write` and then a `black_box` of the pointer, or that and then
+-- a `read`.
 from RattleGenerated.Prelude use ThisTarget
 mod Volatile {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.core.contracts {𝓁} as contracts
 use Rattle.core.crate.goals {𝓁} as goals
 use Rattle.core.crate.src
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use starred_result
+from Rattle.core.specs.Lemmas.Written use ghost_of
 from RattleAssertions.Assertion {𝓁} use Resources
 from RattleContracts.Steps use implementing
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
@@ -16,16 +18,20 @@ from RattleLanguage.Value use Value
 from RattleOwnership.Name {𝓁} use concrete_of
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
-from RattleSep.Statements.Accesses {𝓁} use storing
+from RattleSep.Places.Laws {𝓁} use points_room
+from RattleSep.Statements.Accesses {𝓁} use loading, storing
 from RattleSep.Statements.Conversions {𝓁} use hiding_value
 from RattleSep.Statements.Copies {𝓁} use past_copies
 from RattleSep.Statements.Known use nothing_known
 from RattleSep.Statements.Steps {𝓁} use returning
 from RattleSpecs.Contract {𝓁} use the_logic
-from RattleSpecs.Proofs.SepAssertion {𝓁} use itself
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, give
 from RattleSpecs.Proofs.SepScript {𝓁} use have, ◌>>=◌, ◌>>◌
 from RattleStatements.Proofs.Calls {𝓁} use goal_contract
 from RattleTypes.Builtin.Owned {𝓁} use place_in
+from RattleTypes.Observing use observed_always
 from std.List use [], ◌∷◌
 from std.Option use none
 from std.Path use refl
@@ -62,3 +68,63 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           returning refl
           leaving [ "place", "value" ] refl
               (starred_result G Ty.unit _ _ Value.unit (λ _. tt) (place_in _ _ _ g.T.name))
+
+  pub ptr-volatile-read_volatile-by_hand : goals.ptr-volatile-read_volatile
+  ptr-volatile-read_volatile-by_hand G B g _ _ _ =
+      implementing src.ptr-volatile-read_volatile [ concrete_of g.T.name ]
+        (goal_contract contracts.ptr-volatile-read_volatile-contract none B g) nothing_known refl refl
+        λ (a, _) _ _ _ _. do
+          have [ "pre" ] [ "_", "_", "place" ] itself
+          v ← obtain "place" itself
+          have [ "place" ] [ "place", "value" ] itself
+          past_copies refl
+          hiding_value refl
+          past_copies refl
+          loading _ _ "place" refl itself
+          returning refl
+          leaving [ "value", "place" ] refl (
+              choosing _ ((ghost_of a).model, v)
+                (mono (give refl) (
+                  add_emp
+                  ⨾ mono (observed_always λ _. tt)
+                      (add_emp ⨾ mono (give refl) (points_room _ _ _)))))
+
+  pub ptr-volatile-impl-const-T-read_volatile-by_hand : goals.ptr-volatile-impl-const-T-read_volatile
+  ptr-volatile-impl-const-T-read_volatile-by_hand G B g _ _ _ =
+      implementing src.ptr-volatile-impl-const-T-read_volatile [ concrete_of g.T.name ]
+        (goal_contract contracts.ptr-volatile-impl-const-T-read_volatile-contract none B g) nothing_known refl refl
+        λ (a, _) _ _ _ _. do
+          have [ "pre" ] [ "_", "_", "place" ] itself
+          v ← obtain "place" itself
+          have [ "place" ] [ "place", "value" ] itself
+          past_copies refl
+          hiding_value refl
+          past_copies refl
+          loading _ _ "place" refl itself
+          returning refl
+          leaving [ "value", "place" ] refl (
+              choosing _ ((ghost_of a).model, v)
+                (mono (give refl) (
+                  add_emp
+                  ⨾ mono (observed_always λ _. tt)
+                      (add_emp ⨾ mono (give refl) (points_room _ _ _)))))
+
+  pub ptr-volatile-impl-mut-T-read_volatile-by_hand : goals.ptr-volatile-impl-mut-T-read_volatile
+  ptr-volatile-impl-mut-T-read_volatile-by_hand G B g _ _ _ =
+      implementing src.ptr-volatile-impl-mut-T-read_volatile [ concrete_of g.T.name ]
+        (goal_contract contracts.ptr-volatile-impl-mut-T-read_volatile-contract none B g) nothing_known refl refl
+        λ (a, _) _ _ _ _. do
+          have [ "pre" ] [ "_", "_", "place" ] itself
+          v ← obtain "place" itself
+          have [ "place" ] [ "place", "value" ] itself
+          past_copies refl
+          hiding_value refl
+          past_copies refl
+          loading _ _ "place" refl itself
+          returning refl
+          leaving [ "value", "place" ] refl (
+              choosing _ ((ghost_of a).model, v)
+                (mono (give refl) (
+                  add_emp
+                  ⨾ mono (observed_always λ _. tt)
+                      (add_emp ⨾ mono (give refl) (points_room _ _ _)))))

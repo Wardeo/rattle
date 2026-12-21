@@ -45,7 +45,7 @@ def dev_script(ctx, interfaces, codegen_interfaces):
     records = depset(transitive = [dep[ProofInfo].all_records for dep in ctx.attr.deps]).to_list()
     logic = logic_for(ctx, "theorem")
 
-    common = ["--trial"] + crate_words(ctx) + limits_for(ctx, "theorem") + axiom_words(ctx)
+    common = ["--trial"] + crate_words(ctx, in_runfiles = True) + limits_for(ctx, "theorem") + axiom_words(ctx)
     common += _each("--logic-hashes", [logic.hashes]) + _each("--checked-logic", [logic.checked])
     for name, root in logic.roots.items():
         common += ["--logic", "%s=%s" % (name, root.short_path.rpartition("/")[0])]
@@ -65,6 +65,6 @@ def dev_script(ctx, interfaces, codegen_interfaces):
     ctx.actions.write(script, text, is_executable = True)
 
     files = [ctx.executable._rattle, logic.checked, ctx.file.root, logic.hashes]
-    files += ctx.files.srcs + ctx.files.specs + ctx.files.proofs
+    files += ctx.files.srcs + ctx.files.included_files + ctx.files.specs + ctx.files.proofs
     files += interfaces + codegen_interfaces + contracts.keys() + contracts.values() + records
     return DefaultInfo(executable = script, runfiles = ctx.runfiles(files, transitive_files = logic.sources))

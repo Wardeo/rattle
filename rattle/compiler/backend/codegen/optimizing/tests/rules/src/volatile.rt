@@ -15,7 +15,7 @@ const MARK: u32 = 0x5A5A5A5A;
 /// The length of the arrays that are cleared.
 const KEY: usize = 96;
 
-pub const RULES: [Rule; 5] = [
+pub const RULES: [Rule; 7] = [
     (
         "forgotten_write",
         "a plain write that nothing reads is dropped",
@@ -40,6 +40,16 @@ pub const RULES: [Rule; 5] = [
         "wiped",
         "a wipe that nothing reads stays",
         |it| matches!(stored_after_call(it), Some(bytes) if bytes >= KEY),
+    ),
+    (
+        "plain_read",
+        "a value just stored is not loaded",
+        |it| it.assembled_ops(loads) == 0,
+    ),
+    (
+        "volatile_read",
+        "a volatile read loads it",
+        |it| it.assembled_ops(loads) >= 1,
     ),
 ];
 
@@ -95,4 +105,8 @@ fn stored_by(op: Op) -> usize {
         } => 32,
         _ => 0,
     }
+}
+
+fn loads(op: Op) -> bool {
+    matches!(op, Op::Load { .. })
 }

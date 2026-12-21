@@ -37,6 +37,8 @@ pub struct Configuration {
     pub edition: u16,
     /// What `env!` finds: each name, with its value.
     pub variables: Vec<(String, String)>,
+    /// The files outside the folder of the crate's root that an `include_str!` may read.
+    pub included_files: Vec<String>,
     pub tests_below: Vec<TestBelow>,
 }
 
@@ -50,6 +52,7 @@ impl Configuration {
             has_debug_assertions: true,
             edition: Configuration::NEWEST_EDITION,
             variables: Vec::new(),
+            included_files: Vec::new(),
             tests_below: Vec::new(),
         }
     }

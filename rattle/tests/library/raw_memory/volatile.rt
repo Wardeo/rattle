@@ -52,4 +52,9 @@ fn main() {
     let mut loud = Loud(1);
     unsafe { ptr::write_volatile(&raw mut loud, Loud(2)) };
     println!("{}", loud.0);
+
+    let mut word = 5u64;
+    unsafe { ptr::write_volatile(&raw mut word, 6) };
+    let place = &raw mut word;
+    println!("{} {}", unsafe { ptr::read_volatile(place.cast_const()) }, unsafe { place.read_volatile() });
 }

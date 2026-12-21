@@ -83,8 +83,8 @@ def contracts_below(ctx):
     read = _library_below(ctx).values() + [dep[ProofInfo] for dep in ctx.attr.deps]
     return {it.contracts: it.passed_on for it in read}
 
-def crate_words(ctx, library_below = []):
-    """The options that name a crate and its conditions."""
+def crate_words(ctx, library_below = [], in_runfiles = False):
+    """The options that name a crate and its conditions. `in_runfiles` is for a script, which names its files so."""
     name = crate_name(ctx)
     library = library_below + ([name] if is_library(ctx) else [])
     words = ["--crate-name", name] + (["--library-crates", ",".join(library)] if library else [])
@@ -96,6 +96,8 @@ def crate_words(ctx, library_below = []):
         words += ["--edition", "%s/%s" % (name, ctx.attr.crate_edition)]
     for variable, value in getattr(ctx.attr, "crate_env", {}).items():
         words += ["--env", "%s/%s=%s" % (name, variable, value)]
+    for file in getattr(ctx.files, "included_files", []):
+        words += ["--include-file", "%s/%s" % (name, file.short_path if in_runfiles else file.path)]
     return words + (["--tests"] if getattr(ctx.attr, "keeps_tests", False) else [])
 
 def axiom_words(ctx):
@@ -218,7 +220,7 @@ def _run_crate_step(ctx, step, interfaces, codegen_interfaces, contracts, option
     # Otherwise any edit to a source would change the step's output, and so rerun its dependents.
     arguments.add("--untracked")
     arguments.add(ctx.file.root)
-    return _run_step(ctx, step, [arguments], ctx.files.srcs + interfaces + codegen_interfaces + contracts + other_inputs, other_outputs, extension)
+    return _run_step(ctx, step, [arguments], ctx.files.srcs + ctx.files.included_files + interfaces + codegen_interfaces + contracts + other_inputs, other_outputs, extension)
 
 def _processor(ctx):
     return ["--processor", ctx.attr.processor] if ctx.attr.processor else []

@@ -69,6 +69,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
 | `crate_features` | Its `cfg` features. In a `.rt` file, a false one [can't leave out a contract](../tests/dialect/README.md#conditions). |
 | `crate_edition`, `crate_env`, `debug_assertions` | The edition, `env!` values and debug assertions of its `.rs` files |
+| `included_files` | Files outside the folder of its root that its `include_str!`s may read. Each is named by its label, and no folder or pattern stands for the files in it. Paths are followed from the root, so those from a root that Bazel generates don't lead to source files. |
 | `proved` | `False` skips its proofs |
 | `unproved` | Modules that its theorem leaves out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant that is computed while compiling may call into such a module, since proofs see only its value. |
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |

@@ -1,7 +1,7 @@
 // Copyright 2026 Wardeo
 // SPDX-License-Identifier: Apache-2.0
 
-//! Writes that an optimizer has to keep, such as one that clears a secret.
+//! Reads and writes that an optimizer has to keep apart from others, as where a write clears a secret.
 
 use crate::intrinsics;
 
@@ -24,7 +24,46 @@ pub unsafe fn write_volatile<T>(target: *mut T, value: T)
     intrinsics::black_box(target);
 }
 
+/// Moves a value out of memory. It is read from there, even if the program knows what it wrote.
+///
+/// The contract is that of `read`. An optimizer may still drop the read if nothing uses the value, or
+/// split it, so this is no way to reach a device.
+#[inline]
+pub unsafe fn read_volatile<T>(source: *const T) -> T
+    ghost model: { specs.Model }
+    requires* { specs.value_at T-name source model }
+    ensures* { specs.fact (result-model ≡ model) }
+    ensures* { specs.room_at T-name source }
+{
+    intrinsics::black_box(source);
+    unsafe { intrinsics::load(source) }
+}
+
+impl<T> *const T {
+    #[inline]
+    pub unsafe fn read_volatile(self) -> T
+        ghost model: { specs.Model }
+        requires* { specs.value_at T-name self model }
+        ensures* { specs.fact (result-model ≡ model) }
+        ensures* { specs.room_at T-name self }
+    {
+        intrinsics::black_box(self);
+        unsafe { intrinsics::load(self) }
+    }
+}
+
 impl<T> *mut T {
+    #[inline]
+    pub unsafe fn read_volatile(self) -> T
+        ghost model: { specs.Model }
+        requires* { specs.value_at T-name self model }
+        ensures* { specs.fact (result-model ≡ model) }
+        ensures* { specs.room_at T-name self }
+    {
+        intrinsics::black_box(self);
+        unsafe { intrinsics::load(self) }
+    }
+
     #[inline]
     pub unsafe fn write_volatile(self, value: T)
         requires* { specs.room_at T-name self }

@@ -880,6 +880,17 @@ step contracts
 echo 'after' > "$work/note.txt"
 refused "note.txt has changed"
 
+# So does one outside the folder of the root, which the step has to be given.
+name=${work##*/}.outside
+echo 'before' > "$work/../$name"
+echo "macro_rules! include_str { (\$path:literal) => { builtin # include_str }; }
+fn main() { include_str!(\"../$name\"); }" > "$work/main.rt"
+fails step theorem
+grep -q 'needs a UTF-8 file inside the folder' "$work/errors"
+step contracts --include-file "app/$work/../$name"
+echo 'after' > "$work/../$name"
+refused "$name has changed" --include-file "app/$work/../$name"
+
 echo 'mod outer; fn main() {}' > "$work/main.rt"
 echo '#[path = "named.in"] mod inner;' > "$work/outer.rs"
 echo '// before' > "$work/named.in"

@@ -67,3 +67,5 @@ ok: volatile_write: a volatile write that nothing reads stays
 ok: volatile_twice: a volatile write stays though the next covers it
 ok: forgotten_fill: a plain fill that nothing reads is dropped
 ok: wiped: a wipe that nothing reads stays
+ok: plain_read: a value just stored is not loaded
+ok: volatile_read: a volatile read loads it

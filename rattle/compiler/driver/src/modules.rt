@@ -333,6 +333,11 @@ impl Session {
         self.configuration.variables = variables;
     }
 
+    /// And here. Each path is as the root's is written: both from one folder, or both from `/`.
+    pub fn set_included_files(&mut self, paths: Vec<String>) {
+        self.configuration.included_files = paths;
+    }
+
     /// Reads the root and every file that it leads to. An error comes with its file's path, and leaves
     /// the session as it was.
     pub fn load<F: Files + Send + Sync>(
@@ -550,7 +555,13 @@ fn read<F: Files>(
         Ok(source) => source,
         Err(error) => return Err((place.path.clone(), error)),
     };
-    let surroundings = included::surroundings(files, top, place.path.as_str(), source.as_str());
+    let surroundings = included::surroundings(
+        files,
+        top,
+        place.path.as_str(),
+        source.as_str(),
+        configuration.included_files.as_slice(),
+    );
     let extension = place.extension();
     let (contents, is_new) = match old.get(&place.id) {
         Some(old) if old.extension == extension && old.is_from(&source) => (old.clone(), false),

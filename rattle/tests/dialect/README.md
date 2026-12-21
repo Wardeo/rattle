@@ -24,6 +24,8 @@ What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) 
 
 `env!` and `option_env!` read only what a rule's `crate_env` gives, in a file of either kind, and never the compiler's environment.
 
+`include_str!` reads files inside the folder of the crate's root. To read one outside it, such as a version number at the top of a repository, a rule names the file in `included_files`. By hand, that is `--include-file CRATE/PATH`, with the path written as the root's is. [The dialect's test](included/BUILD.bazel) does this.
+
 A `cfg` can't leave out a tuple's element. In a fragment that a macro parses, such as an `$e:expr`, it goes only on an item, a field, a variant or a generic parameter. A macro's rule can't write both a contract and a `cfg`. A `cfg_attr` of several attributes shifts the columns after it on its line.
 
 There are no lints, so in any file `allow`, `deny`, `forbid` and the like are erased too.

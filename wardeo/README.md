@@ -80,10 +80,10 @@ The real gaps in the language and compiler:
 
 | Gap | Effect | Plan |
 |---|---|---|
-| No volatile memory access (`write_volatile`) | A secret-wiping routine can be optimised away | `ptr::write_volatile` is written, with a proof and tests, and is NOT RUN: nothing has compiled it yet. It is a store and then a `black_box` of the pointer, which every backend already treats as a barrier, so it needs no new intrinsic. `slice::wipe` clears a whole slice behind one barrier. There is still no `read_volatile` |
+| No volatile memory access (`write_volatile`) | A secret-wiping routine can be optimised away | `ptr::write_volatile` is written, with a proof and tests, and is NOT RUN: nothing has compiled it yet. It is a store and then a `black_box` of the pointer, which every backend already treats as a barrier, so it needs no new intrinsic. `slice::wipe` clears a whole slice behind one barrier. `ptr::read_volatile` reads past the same barrier. Neither is for a device's memory |
 | `crate_features` applies to `.rs` files only | Features have to collapse to `cfg(test)` | Written for `.rt` files too, and NOT RUN. A false feature can't leave out a contract, a macro or a `mod name;` there |
 | No doctests and no compile-fail tests | API tripwire tests cannot be ported | Add a `rattle_compile_fail_test` rule |
-| `include_str!` only reads inside the crate's folder | Shared files at the repository root cannot be included | Allow files declared in BUILD.bazel |
+| `include_str!` only reads inside the crate's folder | Shared files at the repository root cannot be included | Written, and NOT RUN: `included_files` names the exact files that a crate may include from outside |
 | No outside crates (tokio, rustls, serde and the rest) | Most real Rust services cannot be ported | Design question, not yet decided |
 
 Any change to this fork touches what Rattle's proofs rely on. Each one ships with its own tests and a

@@ -110,6 +110,27 @@ fn shared_files_are_counted() {
     assert!(matches!(loaded, Err((_, driver::LoadError::TooManyFiles))));
 }
 
+/// The same path may be spelled in other ways, and a folder's name stands for no file in it.
+#[test]
+fn a_named_file_may_be_outside() {
+    let files = memory(&[
+        (ROOT, "const TOP: &str = include_str!(\"../top\");"),
+        ("top", ""),
+    ]);
+    let included = |named: &str| {
+        let mut session = open();
+        session.set_included_files(vec![String::from(named)]);
+        assert!(session.load(&files, ROOT, &Pool::new(1)).is_ok());
+        session.modules()[0].included_paths().len()
+    };
+
+    assert!(included("top") == 1);
+    assert!(included("./src/..//top") == 1);
+    assert!(included("src/top") == 0);
+    assert!(included(".") == 0);
+    assert!(included("/top") == 0);
+}
+
 #[test]
 fn a_new_path_loads_the_crate_again() {
     let mut files = memory(&[

@@ -1,0 +1,10 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "program_test")
+
+program_test(
+    name = "included",
+    included_files = ["version.txt"],
+    deps = ["//library/std"],
+)

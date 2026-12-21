@@ -21,7 +21,7 @@ pub use functions::{FnPtr, fn_addr, fn_addr_eq};
 pub(crate) use casts::moved_to;
 pub use bytes::{swap_nonoverlapping, write_bytes};
 pub use unaligned::{read_unaligned, swap, write_unaligned};
-pub use volatile::write_volatile;
+pub use volatile::{read_volatile, write_volatile};
 pub use crate::{address_of as addr_of, address_of_mut as addr_of_mut};
 
 use crate::hash::{Hash, Hasher};
