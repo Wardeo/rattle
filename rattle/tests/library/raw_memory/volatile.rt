@@ -1,12 +1,12 @@
 // Copyright 2026 Wardeo
 // SPDX-License-Identifier: Apache-2.0
 
-//! What `write_volatile` leaves in memory. `compiler/backend/codegen/optimizing/tests/rules` checks that
-//! the write stays in the code.
+//! What `write_volatile` and `slice::wipe` leave in memory. The test in
+//! `compiler/backend/codegen/optimizing/tests/rules` checks that the writes stay in the code.
 
 #![dialect(Rust)]
 
-use std::ptr;
+use std::{ptr, slice};
 
 #[derive(Clone, Copy, Debug)]
 struct Key {
@@ -22,7 +22,7 @@ impl Drop for Loud {
     }
 }
 
-fn wipe(bytes: &mut [u8]) {
+fn wipe_singly(bytes: &mut [u8]) {
     for byte in bytes.iter_mut() {
         unsafe { ptr::write_volatile(&raw mut *byte, 0) };
     }
@@ -30,10 +30,15 @@ fn wipe(bytes: &mut [u8]) {
 
 fn main() {
     let mut bytes = [9u8; 5];
-    wipe(&mut bytes[1..4]);
+    wipe_singly(&mut bytes[1..4]);
     println!("{bytes:?}");
-    wipe(&mut bytes[..0]);
-    println!("{bytes:?}");
+
+    let mut long = [7u8; 300];
+    slice::wipe(&mut long[1..299]);
+    let sum: u32 = long.iter().map(|byte| *byte as u32).sum();
+    println!("{} {} {}", long[0], long[299], sum);
+    slice::wipe(&mut long[..0]);
+    println!("{}", long[0]);
 
     let mut key = Key { id: 1, words: [2, 3, 4] };
     let place = &raw mut key;

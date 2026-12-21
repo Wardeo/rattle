@@ -3,7 +3,7 @@
 
 #![dialect(Rust)]
 
-use core::ptr;
+use core::{ptr, slice};
 
 /// Nothing reads the last write, so it goes. Without this, the next sample would show nothing.
 pub fn forgotten_write(call: fn(&mut [u32; 4])) {
@@ -24,4 +24,17 @@ pub fn volatile_twice(place: &mut u32) {
         ptr::write_volatile(&raw mut *place, 0x5A5A5A5A);
         ptr::write_volatile(&raw mut *place, 7);
     }
+}
+
+/// Like `forgotten_write`, for a fill.
+pub fn forgotten_fill(call: fn(&mut [u8; 96])) {
+    let mut key = [1; 96];
+    call(&mut key);
+    slice::fill_bytes(&mut key, 0);
+}
+
+pub fn wiped(call: fn(&mut [u8; 96])) {
+    let mut key = [1; 96];
+    call(&mut key);
+    slice::wipe(&mut key);
 }
