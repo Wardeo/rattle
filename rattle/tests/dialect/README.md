@@ -18,7 +18,7 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 
 ## Conditions
 
-A `.rs` file can use `cfg`, `cfg_attr` and `cfg!`, and so can a macro that it calls. A `.rt` file has only `cfg(test)`, so no other condition can add or remove a contract. A contract may still name an item that one chooses, or get an argument from such a macro.
+A `.rs` file can use `cfg`, `cfg_attr` and `cfg!`, and so can a macro that it calls. In a `.rt` file, a condition is `test` alone, or `feature = ".."` with any `all`, `any` and `not`, and it goes on an item or in a `cfg!`. There, a false feature can't leave out an item with a contract, a macro, or a `mod name;`, whose file could have one. So no two choices of features give an item different contracts, since at most one of them builds. A contract may still name an item that a condition chooses, or get an argument from such a macro.
 
 What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) before any other pass, so it is neither checked nor proved. The exception is `test`, since [a build proves a crate both ways](../runner/README.md#tests-are-proved). The target [fixes](../../compiler/syntax/expand/src/conditions.rt) every condition but `test`, `debug_assertions` and the features, and no `target_feature` holds. A rule's `crate_features` sets the features, `debug_assertions = False` turns those off, and its verdict covers only that choice. A `debug_assert!` that is off is still checked, as a branch that isn't taken.
 

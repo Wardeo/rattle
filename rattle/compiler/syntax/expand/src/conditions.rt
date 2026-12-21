@@ -84,7 +84,8 @@ impl Configuration {
 #[derive(Clone, Copy)]
 pub struct Conditions<'a> {
     pub configuration: &'a Configuration,
-    /// Whether the file can't have antt. Otherwise the only condition is `test`, on an item.
+    /// Whether the file can't have antt. Otherwise a condition is `test` alone, or made of features. It
+    /// goes on an item.
     pub allows_any: bool,
 }
 
@@ -92,8 +93,8 @@ impl Conditions<'_> {
     /// Whether the condition in these tokens holds.
     pub(crate) fn holds(self, tokens: &Tokens, first: usize, after: usize) -> Result<bool, Error> {
         let mut words = Words::new(tokens, first, after);
-        if !self.allows_any && !(words.list.len() == 1 && words.peek() == "test") {
-            return Err(Error::OtherCondition);
+        if words.list.len() == 1 && words.peek() == "test" {
+            return Ok(self.configuration.tests == Tests::Kept);
         }
 
         let (mut outer, mut current) = (Vec::new(), Tally::new(Combiner::Only));
@@ -128,7 +129,11 @@ impl Conditions<'_> {
         if !is_name(name) {
             return Err(Error::MalformedCondition);
         }
-        if words.eat("=") {
+        let has_value_next = words.eat("=");
+        if !self.allows_any && !(has_value_next && name == "feature") {
+            return Err(Error::OtherCondition);
+        }
+        if has_value_next {
             return Ok(has_value(self.configuration, name, unquoted(words.take())?));
         }
         Ok(match name {

@@ -67,7 +67,8 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `stack_size` | The stack size in bytes, when `ulimit -s` is too large. [A library that foreign code calls](../compiler/backend/abi/ffi/README.md#a-library) ignores `ulimit -s`. |
 | `processor` | Which processor's `asm fn`s run their code. A verdict with such code holds only there. |
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
-| `crate_edition`, `crate_features`, `crate_env`, `debug_assertions` | The edition, `cfg` features, `env!` values and debug assertions of its `.rs` files |
+| `crate_features` | Its `cfg` features. In a `.rt` file, a false one [can't leave out a contract](../tests/dialect/README.md#conditions). |
+| `crate_edition`, `crate_env`, `debug_assertions` | The edition, `env!` values and debug assertions of its `.rs` files |
 | `proved` | `False` skips its proofs |
 | `unproved` | Modules that its theorem leaves out, except for what the crate's other modules use, which still needs a proof. A program that needs the rest at run time gets no verdict. A constant that is computed while compiling may call into such a module, since proofs see only its value. |
 | `axioms` | [The axioms](#axioms) that its specs and proofs may use |

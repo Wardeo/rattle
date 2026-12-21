@@ -323,7 +323,7 @@ _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES |
     "const_eval": attr.bool(doc = "Its constants run another crate's `const fn`, or need the layout of another crate's type."),
     "crate_edition": attr.string(doc = "The edition that its `.rs` files were written for. Before 2024, some temporaries end later.", values = ["", "2015", "2018", "2021", "2024"]),
     "crate_env": attr.string_dict(doc = "What `env!` and `option_env!` find."),
-    "crate_features": attr.string_list(doc = "The features for `cfg` in its `.rs` files."),
+    "crate_features": attr.string_list(doc = "The features for `cfg`. In a `.rt` file, a false one can't leave out a contract."),
     "debug_assertions": attr.bool(doc = "Whether its `.rs` files have them.", default = True),
     "deps": attr.label_list(doc = "The crates that it names.", providers = [CrateInfo]),
     "keeps_tests": attr.bool(doc = "Whether it is another target's NAME.tests."),

@@ -1,0 +1,12 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+#[cfg(any(test, feature = "loud"))]
+fn mixed() {}
+
+#[cfg(all(feature = "loud", unix))]
+fn of_target() {}
+
+#[cfg(feature = "loud")]
+#[total]
+fn marked() {}

@@ -18,6 +18,8 @@ pub(super) struct Sifted {
     pub(super) kept: Vec<Stretch>,
     /// Whether it has a `cfg` that doesn't hold.
     pub(super) is_false: bool,
+    /// Whether that one is about features, in a file that can have antt.
+    pub(super) is_of_features: bool,
     pub(super) is_test: bool,
     /// Whether a `doc = ".."` counts as one that a later pass reads.
     keeps_docs: bool,
@@ -40,6 +42,7 @@ pub(super) fn sift(
         inside: bytes_of(&tokens, whole),
         kept: Vec::new(),
         is_false: false,
+        is_of_features: false,
         is_test: false,
         keeps_docs: keeps_docs && !is_inner,
     };
@@ -59,6 +62,19 @@ pub(super) fn tokens_of(conditions: Conditions<'_>, attribute: Input<'_>) -> Opt
         return None;
     }
     Some(tokens)
+}
+
+/// Whether only proofs read this attribute, or it may not be made of tokens.
+pub(super) fn may_change_contracts(attribute: Input<'_>) -> bool {
+    let Ok(tokens) = Tokens::of(attribute) else {
+        return true;
+    };
+    if has_brace(&tokens) {
+        return true;
+    }
+    let open = if tokens.is(1, TokenKind::Bang) { 2 } else { 1 };
+    let name = next_plain(&tokens, inside(tokens.at(open).group()).start);
+    syntax::is_contract_attribute(tokens.spelling(name))
 }
 
 /// antt text is always in braces.
@@ -99,6 +115,8 @@ impl Sifted {
             Role::Condition => {
                 let Stretch { start, end } = arguments(tokens, second, part.end)?;
                 self.is_false = !conditions.holds(tokens, start, end)?;
+                self.is_of_features = !conditions.allows_any
+                    && tokens.spelling(next_plain(tokens, start)) != "test";
             }
             Role::Conditional => {
                 let list = arguments(tokens, second, part.end)?;
