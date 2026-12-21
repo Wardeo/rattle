@@ -61,10 +61,26 @@ refuses 'takes `--incremental`' verdict --incremental
 for option in --sliced '--axiom Prim.Axiom.lem' '--interface core.interface' '--antt Lib.antt=x'; do
     refuses "doesn't take" build --unproved $option "core=$core" app=app.rt,core
 done
-for option in '--feature ap/x' '--env ap/X=1' '--no-debug-assertions ap' '--edition ap/2021'; do
+for option in '--feature ap/x' '--env ap/X=1' '--include-file ap/x' '--no-debug-assertions ap' '--edition ap/2021'; do
     refuses "isn't a crate of this build" build --unproved $option "core=$core" app=app.rt,core
 done
 refuses "expected CRATE/YEAR" build --unproved --edition app/2016 "core=$core" app=app.rt,core
+refuses "expected CRATE/PATH" build --unproved --include-file app "core=$core" app=app.rt,core
+
+# An include may leave the folder of the crate's root only for a file that the build names for that crate.
+mkdir outside
+echo 'fn main() { assert!(include_str!("../shared.txt") == "shared"); }' > outside/main.rs
+printf shared > shared.txt
+printf other > other.txt
+outside=("core=$core" app=outside/main.rs,core)
+message='needs a UTF-8 file inside the folder'
+refuses "$message" build --unproved "${outside[@]}"
+for option in app/other.txt app/. app/outside/shared.txt core/shared.txt; do
+    refuses "$message" build --unproved --include-file $option "${outside[@]}"
+done
+step build app --unproved --include-file app/./outside/..//shared.txt "${outside[@]}"
+[[ -x app.build ]]
+rm app.build
 
 # Before 2024 the guard outlasts the variable that it borrows.
 cat > late.rs << 'END'

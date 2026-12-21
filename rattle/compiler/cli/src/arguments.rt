@@ -51,6 +51,9 @@ options:
   --edition CRATE/YEAR      the edition of that crate's `.rs` files; before 2024, some temporaries
                             end later, and nothing else changes
   --env CRATE/NAME=VALUE    what `env!(\"NAME\")` gives in that crate
+  --include-file CRATE/PATH let that crate's `include_str!` read this file, which is outside the
+                            folder of its root; PATH is written as ROOT is, both relative or
+                            both absolute
   --interface FILE          the interface of a dependency
   --codegen-interface FILE  the codegen interface of a dependency
   --codegen-output FILE     where the interface step also writes the codegen interface
@@ -186,6 +189,7 @@ pub struct Arguments<'a> {
     /// Each with its crate's name first.
     features: Vec<(&'a str, &'a str)>,
     variables: Vec<(&'a str, &'a str)>,
+    included_files: Vec<(&'a str, &'a str)>,
     without_debug_assertions: Vec<&'a str>,
     editions: Vec<(&'a str, u16)>,
     pub output: &'a str,
@@ -243,6 +247,7 @@ impl<'a> Arguments<'a> {
             library_crates: Vec::new(),
             features: Vec::new(),
             variables: Vec::new(),
+            included_files: Vec::new(),
             without_debug_assertions: Vec::new(),
             editions: Vec::new(),
             output: "",
@@ -401,6 +406,9 @@ impl<'a> Arguments<'a> {
         for &(krate, _) in &self.variables {
             self.check_listed(krate)?;
         }
+        for &(krate, _) in &self.included_files {
+            self.check_listed(krate)?;
+        }
         for &krate in &self.without_debug_assertions {
             self.check_listed(krate)?;
         }
@@ -504,6 +512,7 @@ impl<'a> Arguments<'a> {
             || path.ends_with(".antt")
             || (matches!(self.step, Step::Build) && is_of_a_built_crate(path))
             || has_name(&self.inputs, path)
+            || self.included_files.iter().any(|it| it.1 == path)
             || has_name(&self.interfaces, path)
             || has_name(&self.codegen_interfaces, path)
             || has_name(&self.if_io_tests, path)
@@ -569,6 +578,16 @@ impl<'a> Arguments<'a> {
         variables
     }
 
+    pub fn included_files_of(&self, krate: &str) -> Vec<String> {
+        let mut paths = Vec::new();
+        for &(owner, path) in &self.included_files {
+            if owner == krate {
+                paths.push(String::from(path));
+            }
+        }
+        paths
+    }
+
     fn set_level(&mut self, word: &str) -> Result<(), String> {
         let level = parse_level(word)?;
         if self.level.is_some() {
@@ -586,6 +605,7 @@ impl<'a> Arguments<'a> {
             "--no-debug-assertions" => self.without_debug_assertions.push(parse_name(value)?),
             "--edition" => self.editions.push(parse_edition(value)?),
             "--env" => self.variables.push(parse_variable(value)?),
+            "--include-file" => self.included_files.push(parse_included_file(value)?),
             "--output" => self.output = value,
             "--interface" => self.interfaces.push(value),
             "--codegen-interface" => self.codegen_interfaces.push(value),
@@ -774,6 +794,14 @@ fn parse_variable(word: &str) -> Result<(&str, &str), String> {
         _ => Err(format!(
             "error: expected CRATE/NAME=VALUE, and found `{word}`"
         )),
+    }
+}
+
+/// The path is all that follows the first `/`, so an absolute one has two.
+fn parse_included_file(word: &str) -> Result<(&str, &str), String> {
+    match word.split_once('/') {
+        Some((krate, path)) if !path.is_empty() => Ok((parse_name(krate)?, path)),
+        _ => Err(format!("error: expected CRATE/PATH, and found `{word}`")),
     }
 }
 
