@@ -135,6 +135,8 @@ fn refuses_a_weak_key_that_signs_everything() {
         assert!(passes_loosely(&IDENTITY, message, &signature));
         assert!(!ed25519_verify_strict(&IDENTITY, message, &signature));
     }
+    // `verify_strict` refuses this key as well, so this asks `strict_key` by itself.
+    assert!(strict_key(&IDENTITY).is_none());
 }
 
 /// With the identity as `R`, the equation holds if `S` is the key's secret times the message's hash. So only the
@@ -198,7 +200,7 @@ fn refuses_keys_that_are_not_canonical() {
 #[test]
 fn refuses_a_key_with_a_small_order_part() {
     let (key, _, _) = published(0);
-    let mut prime = [0xff; 32];
+    let mut prime = [0xffu8; 32];
     prime[0] = 0xed;
     prime[31] = 0x7f;
 
