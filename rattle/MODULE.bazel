@@ -63,6 +63,13 @@ outside_crates = use_repo_rule("//bazel:outside_crates.bzl", "outside_crates")
 outside_crates(name = "outside")
 
 # Each of these must be refused, as outside/tests/refusals.sh checks.
+own_build_file = use_repo_rule("//outside/tests:canary.bzl", "own_build_file")
+
+own_build_file(
+    name = "outside_own_build_file",
+    dev_dependency = True,
+)
+
 unapproved = use_repo_rule("//outside/tests:canary.bzl", "unapproved")
 
 unapproved(

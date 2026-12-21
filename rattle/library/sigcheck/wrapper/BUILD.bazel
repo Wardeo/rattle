@@ -37,7 +37,7 @@ rust_test(
     deps = ["@outside//ed25519-dalek"],
 )
 
-# Signs, for tests alone. It holds a secret key with no care at all.
+# Signs, and panics, for tests alone. It holds a secret key with no care at all.
 rust_library(
     name = "sigcheck_test_signer",
     testonly = True,
@@ -45,6 +45,9 @@ rust_library(
     edition = "2024",
     rustc_flags = FLAGS,
     tags = ["manual"],
-    visibility = ["//library/identity_proof/tests/handshake:__pkg__"],
+    visibility = [
+        "//library/identity_proof/tests/handshake:__pkg__",
+        "//library/sigcheck/tests/stack:__pkg__",
+    ],
     deps = ["@outside//ed25519-dalek"],
 )

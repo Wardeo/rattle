@@ -6,12 +6,15 @@
 //! ```text
 //! listener sends   "wid-chl1"  listener's 32 random bytes
 //! peer sends       "wid-ans1"  length, identity  key (32)  peer's 32 random bytes  signature (64)
-//! peer signs       "wardeo identity proof 1\0"  listener's bytes  peer's bytes
+//! peer signs       "wardeo identity proof 1\0"  side  listener's bytes  peer's bytes
 //!                  length, audience  length, purpose  length, identity  length, key
 //! ```
 //!
 //! Each length is one byte. The audience is the listener's name, and the purpose is what the connection is for.
 //! The peer has to know both itself: the listener doesn't send them, so a false one can't choose them.
+//!
+//! The side is one byte, and is 1 here: whoever signs made the connection. If the listener proves itself instead,
+//! the two swap parts above, and it signs a 2. So no answer that one side gives can pass for the other's.
 
 use identity::{FQN_MAX_LEN, is_slug};
 
@@ -33,11 +36,33 @@ const TAIL_LEN: usize = 128;
 /// The cap on an answer.
 pub const ANSWER_MAX_LEN: usize = 329;
 /// The cap on what is signed.
-pub const SIGNED_MAX_LEN: usize = 444;
+pub const SIGNED_MAX_LEN: usize = 445;
+
+/// Which side of a connection proves itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    /// The one that made the connection.
+    Connecting,
+    /// The one that accepted it.
+    Accepting,
+}
+
+impl Side {
+    /// The byte that is signed.
+    #[never_panics]
+    fn byte(self) -> u8 {
+        match self {
+            Side::Connecting => 1,
+            Side::Accepting => 2,
+        }
+    }
+}
 
 /// What a peer states, and signs.
 #[derive(Clone, Copy, Debug)]
 pub struct Statement<'a> {
+    /// The side that signs. Always give your own, and never one that the other side names.
+    pub side: Side,
     /// The random bytes that the listener sent.
     pub listener_nonce: &'a [u8; 32],
     /// The peer's own random bytes, new for each answer.
@@ -107,18 +132,20 @@ pub(crate) fn is_name(text: &str) -> bool {
     is_slug(text, NAME_MAX)
 }
 
-/// Writes what a peer signs. A client signs exactly these bytes.
+/// Writes what a peer signs. It signs exactly these bytes.
 #[never_panics]
 pub fn signed_message<'b>(statement: &Statement<'_>, out: &'b mut [u8; SIGNED_MAX_LEN]) -> Option<&'b [u8]> {
     if !is_name(statement.audience) || !is_name(statement.purpose) {
         return None;
     }
+    let side = [statement.side.byte()];
     let audience_len = length_byte(statement.audience, NAME_MAX)?;
     let purpose_len = length_byte(statement.purpose, NAME_MAX)?;
     let identity_len = length_byte(statement.identity, FQN_MAX_LEN)?;
     join(
         &[
             LABEL,
+            &side,
             statement.listener_nonce,
             statement.peer_nonce,
             &audience_len,

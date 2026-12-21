@@ -52,6 +52,7 @@ sees() {
 
 refused "Checksum was" @outside_wrong_checksum//:canary
 refused "is NOT APPROVED" @outside_unapproved//:canary
+refused "has a build file of its own" @outside_own_build_file//:canary
 
 # The wrapper sees one outside crate, and nobody else sees any. Only sigcheck sees the wrapper.
 wrapper=//library/sigcheck/wrapper:sigcheck_wrapper

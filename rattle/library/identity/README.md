@@ -84,9 +84,13 @@ let Some(mut proof) = KeyProof::new(&peers, "listener", "control", Channel::Loop
 let stream = listener.accept(Unkeyed::Refuse, &mut proof);
 ```
 
-The signature covers a fixed label, 32 random bytes from each side, the listener's name, the purpose, the whole identity and the key. The [formats](../identity_proof/src/message.rt) are fixed by tests. Anything that isn't right is refused: a key that isn't listed or is weak, a hardware id that isn't the key's, an org or name that isn't the list's, a second form of the same signature, an answer that is cut off or too long, and an exchange that takes over 10 seconds in all.
+The signature covers a fixed label, which side of the connection signs, 32 random bytes from each side, the listener's name, the purpose, the whole identity and the key. The [formats](../identity_proof/src/message.rt) are fixed by tests. Anything that isn't right is refused: a key that isn't listed or is weak, a hardware id that isn't the key's, an org or name that isn't the list's, a second form of the same signature, an answer that is cut off or too long, and an exchange that takes over 10 seconds in all.
 
 - **Use it only on loopback, or in a tunnel that is already encrypted and authenticated.** Someone in the middle can pass the exchange along and then take the connection over. `Channel::Loopback` checks both addresses. `Channel::Tunnel` is your word, and nothing checks it.
+- **It checks the side that made the connection.** To check a listener from `Identified::connect`, use `of_listener`. A proof that one side made is refused where the other is checked.
+- **How long a refusal takes tells a peer something.** It takes longer if the key, org and name are listed together. So someone who has a public key and guesses the rest can learn that they are listed. That lets nobody in.
+- **It turns blocking on**, since time limits don't work on a stream without it.
+- **The stack that the outside code needs is unmeasured.** Foreign code can count on 100 KiB, and going over it ends the program. `library/sigcheck/tests/stack` checks that it is enough, and is NOT RUN.
 - **Unix sockets don't work yet**, since `identity_net` takes only TCP streams.
 - **`source` and `model` are still only claims**, though the peer signed them.
 - **The verdict is weaker.** A program that uses it lists `sigcheck` in its `axioms`. Its verdict is about its MIR and not its executable, and `NAME.verdict.axioms` names the outside function.
@@ -95,7 +99,7 @@ The signature covers a fixed label, 32 random bytes from each side, the listener
 
 [`sigcheck`](../sigcheck/src/lib.rt) calls a small Rust wrapper around `ed25519-dalek` 2.2.0. Only the wrapper's package can depend on an outside crate.
 
-`outside/Cargo.lock` pins 14 crates by version and SHA-256, and `outside/approvals.json` has a record for each. Every record starts as `NOT APPROVED`, and such a crate isn't even downloaded: building it fails, and says so. Approving one is a person's decision. That person reads the crate at that checksum, accepts each advisory that is listed, and then fills in their own name, the date and the reason. A new version needs a new approval.
+`outside/Cargo.lock` pins 14 crates by version and SHA-256, and `outside/approvals.json` has a record for each. Every record starts as `NOT APPROVED`, and such a crate isn't even downloaded: building it fails, and says so. Approving one is a person's decision. That person reads the crate at that checksum, accepts each advisory that is listed, and then fills in their own name, the date and the reason. A new version needs a new approval, and someone has to read its flags again: `bazel/outside_crates.bzl` names the version that they came from, and refuses any other. A crate that has a build file of its own is refused too.
 
 One advisory is listed: `RUSTSEC-2026-0620`, for `curve25519-dalek` 4.1.3. It is in the AVX-512 backend, and the build selects the `fiat` backend, which the advisory says is unaffected.
 
@@ -127,6 +131,7 @@ The next ones need no approval. The script starts Bazel itself, and exits with 2
 
 ```sh
 bazel test //outside/tests:checks
+bazel test //library/identity_proof/tests/verdict:axioms_cases_test
 outside/tests/refusals.sh
 ```
 
@@ -135,6 +140,7 @@ These are refused until the outside crates are approved. They are `manual`, so `
 ```sh
 bazel test //library/sigcheck/wrapper:sigcheck_wrapper_test
 bazel test //library/sigcheck:sigcheck_test //library/sigcheck:forged_signer_test
+bazel test //library/sigcheck/tests/stack:signature_test //library/sigcheck/tests/stack:panic_test
 bazel test //library/identity_proof:identity_proof_test
 bazel test //library/identity_proof/tests/handshake:identity_proof_handshake_test
 bazel test //library/identity_proof/tests/verdict:axioms_test

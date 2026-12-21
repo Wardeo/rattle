@@ -29,12 +29,12 @@ checksum = "%s"
 
 def _lock_test_impl(ctx):
     env = unittest.begin(ctx)
-    names = ["one", "two"]
+    versions = {"one": "1.2.3", "two": "0.1.0"}
     packages = parse_lock(_LOCK)
-    asserts.equals(env, names, [it.name for it in packages])
+    asserts.equals(env, ["one", "two"], [it.name for it in packages])
     asserts.equals(env, ["1.2.3", "0.1.0"], [it.version for it in packages])
     asserts.equals(env, [["two"], []], [it.deps for it in packages])
-    asserts.equals(env, None, lock_problem(packages, names))
+    asserts.equals(env, None, lock_problem(packages, versions))
 
     # Each edit is refused.
     for old, new in [
@@ -42,9 +42,7 @@ def _lock_test_impl(ctx):
         (_SHA256, ""),
         (_SHA256, _SHA256[1:]),
         (_SHA256, _SHA256.upper()),
-        ('"1.2.3"', '"^1.2"'),
-        ('"1.2.3"', '"*"'),
-        ('"1.2.3"', '""'),
+        ('"1.2.3"', '"1.2.4"'),
         ("registry+https://github.com/rust-lang/crates.io-index", "git+https://example.com/one"),
         (' "two",', ' "three",'),
         ('name = "two"', 'name = "one"'),
@@ -52,10 +50,16 @@ def _lock_test_impl(ctx):
     ]:
         edited = _LOCK.replace(old, new)
         asserts.true(env, edited != _LOCK)
-        asserts.true(env, lock_problem(parse_lock(edited), names) != None, "accepted %r for %r" % (new, old))
-    asserts.true(env, lock_problem([], names) != None)
-    asserts.true(env, lock_problem(packages, names + ["three"]) != None)
-    asserts.true(env, lock_problem(packages, ["one"]) != None)
+        asserts.true(env, lock_problem(parse_lock(edited), versions) != None, "accepted %r for %r" % (new, old))
+
+    # These aren't exact versions, so they are refused even if they are the ones that are listed.
+    for version in ["^1.2", "*", ""]:
+        edited = parse_lock(_LOCK.replace("1.2.3", version))
+        asserts.true(env, lock_problem(edited, versions | {"one": version}) != None, "accepted %r" % version)
+
+    asserts.true(env, lock_problem([], versions) != None)
+    asserts.true(env, lock_problem(packages, versions | {"three": "1.0.0"}) != None)
+    asserts.true(env, lock_problem(packages, {"one": "1.2.3"}) != None)
 
     asserts.true(env, is_sha256(_SHA256))
     asserts.false(env, is_sha256(None))
@@ -112,14 +116,40 @@ _approval_test = unittest.make(_approval_test_impl)
 def _manifest_test_impl(ctx):
     env = unittest.begin(ctx)
     plain = '[package]\nname = "one"\nbuild = false\n'
-    script = '[package]\nname = "one"\nbuild = "make.rs"\n'
+    listed = '[package]\nname = "one"\nbuild = "build.rs"\n'
     asserts.equals(env, None, manifest_problem(plain, False, None))
     asserts.equals(env, None, manifest_problem(plain, True, "why it can be left out"))
+    asserts.equals(env, None, manifest_problem(listed, True, "why it can be left out"))
+    asserts.equals(env, None, manifest_problem('[dependencies.two]\npackage = "three"\n', False, None))
     asserts.true(env, manifest_problem(plain, True, None) != None)
-    asserts.true(env, manifest_problem(script, False, None) != None)
+    asserts.true(env, manifest_problem(listed, True, None) != None)
+    asserts.true(env, manifest_problem(listed, False, None) != None)
     asserts.true(env, manifest_problem(plain, False, "why it can be left out") != None)
-    asserts.true(env, manifest_problem(plain + "[lib]\nproc-macro = true\n", False, None) != None)
-    asserts.true(env, manifest_problem(plain + "[lib]\nproc_macro=true\n", False, None) != None)
+
+    # Each is refused, whether or not the crate is listed with a build.rs that is left out.
+    for manifest in [
+        plain + "[lib]\nproc-macro = true\n",
+        plain + "[lib]\nproc_macro=true\n",
+        plain + '[lib]\n"proc-macro" = true\n',
+        plain + '[lib]\n"proc\\u002dmacro" = true\n',
+        plain + '[lib]\ncrate-type = ["proc-macro"]\n',
+        plain + '[lib]\ncrate-type = [\n    "proc-macro",\n]\n',
+        "lib.proc-macro = true\n",
+        "lib = { proc-macro = true }\n",
+        'lib = { path = "other.rs" }\n',
+        '[package]\nbuild = "make.rs"\n',
+        '[package]\n"build" = "make.rs"\n',
+        "[package]\n'build' = 'make.rs'\n",
+        '[package]\n"b\\u0075ild" = "make.rs"\n',
+        '[package]\nbuild = ["build.rs", "make.rs"]\n',
+        "[package]\nbuild = true\n",
+        'package.build = "make.rs"\n',
+        'package . "build" = "make.rs"\n',
+        'package = { name = "one", build = "make.rs" }\n',
+    ]:
+        for has_build_file, skipped_script in [(False, None), (True, "why it can be left out")]:
+            problem = manifest_problem(manifest, has_build_file, skipped_script)
+            asserts.true(env, problem != None, "accepted %r" % manifest)
     return unittest.end(env)
 
 _manifest_test = unittest.make(_manifest_test_impl)

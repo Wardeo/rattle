@@ -10,7 +10,10 @@ rattle_library(
     name = "sigcheck",
     rust_deps = ["//library/sigcheck/wrapper:sigcheck_wrapper"],
     tags = ["manual"],
-    visibility = ["//library/identity_proof:__subpackages__"],
+    visibility = [
+        "//library/identity_proof:__subpackages__",
+        "//library/sigcheck/tests:__subpackages__",
+    ],
 )
 
 rattle_test(

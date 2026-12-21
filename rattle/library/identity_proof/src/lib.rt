@@ -19,6 +19,10 @@
 //!
 //! `IdentifiedListener::accept` runs the check before it returns, so one slow peer holds up the next for as
 //! long as the time limit. To avoid that, accept a plain stream and call `Identified::verify` on a thread.
+//!
+//! **How long a refusal takes tells a peer something.** The outside code runs only for a key, org and name that
+//! are listed together, and that takes longer. So a peer that has a public key and guesses the rest can learn
+//! that they are on the list, with no private key. That lets nobody in, but don't count on the list being secret.
 
 use std::io::ErrorKind;
 use std::net::SocketAddr;
@@ -30,7 +34,7 @@ use identity::hardware::HardwareId;
 use identity_net::{Claimed, Handshake, Verifier};
 
 use crate::message::{
-    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, HEAD_LEN, SIGNED_MAX_LEN, Statement, answer_len, is_name,
+    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, HEAD_LEN, SIGNED_MAX_LEN, Side, Statement, answer_len, is_name,
     signed_message, write_challenge,
 };
 
@@ -69,7 +73,7 @@ pub enum Channel {
     Tunnel,
 }
 
-/// Why a peer was refused. The peer isn't told, and only sees the connection close.
+/// Why a peer was refused. The peer isn't told, and only sees the connection close, and when.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rejected {
     /// The channel was to be loopback, and isn't.
@@ -88,11 +92,12 @@ pub enum Rejected {
     WrongHardwareId,
     /// The identity's org or name isn't the one that the list gives the key.
     WrongName,
-    /// The signature isn't the key's, or is of something else: another challenge, listener, purpose or identity.
+    /// The signature isn't the key's, or is of something else: another challenge, listener, purpose, identity or
+    /// side of the connection.
     BadSignature,
 }
 
-/// Accepts the peers that prove that they hold a listed key.
+/// Accepts the peers that prove that they hold a listed key, and that made the connection.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyProof<'a> {
     peers: &'a [Peer<'a>],
@@ -100,6 +105,7 @@ pub struct KeyProof<'a> {
     purpose: &'a str,
     channel: Channel,
     limit: Duration,
+    side: Side,
 }
 
 impl<'a> KeyProof<'a> {
@@ -111,7 +117,7 @@ impl<'a> KeyProof<'a> {
         if !is_name(audience) || !is_name(purpose) {
             return None;
         }
-        Some(KeyProof { peers, audience, purpose, channel, limit: DEFAULT_LIMIT })
+        Some(KeyProof { peers, audience, purpose, channel, limit: DEFAULT_LIMIT, side: Side::Connecting })
     }
 
     /// Gives the whole exchange another time limit. `None` if it is zero or over [`LONGEST_LIMIT`].
@@ -121,6 +127,13 @@ impl<'a> KeyProof<'a> {
             return None;
         }
         Some(KeyProof { limit, ..self })
+    }
+
+    /// Checks the side that accepted the connection instead, for `Identified::connect`. `audience` is then the
+    /// name of this side, which made it. Without this, such a peer's proof is refused.
+    #[never_panics]
+    pub fn of_listener(self) -> KeyProof<'a> {
+        KeyProof { side: Side::Accepting, ..self }
     }
 
     #[never_panics]
@@ -136,6 +149,7 @@ impl<'a> KeyProof<'a> {
     /// Whether the key signed this answer to this challenge.
     fn is_signed(&self, listener_nonce: &[u8; 32], answer: &Answer<'_>) -> bool {
         let statement = Statement {
+            side: self.side,
             listener_nonce,
             peer_nonce: &answer.peer_nonce,
             audience: self.audience,
@@ -212,7 +226,8 @@ impl Verifier for KeyProof<'_> {
 
     /// The challenge is new on each call, and is forgotten when it returns. So an answer counts once at most.
     ///
-    /// On success, it leaves the stream with no timeouts, whatever it had before.
+    /// On success, it leaves the stream blocking and with no timeouts, whatever it had before. Until it returns,
+    /// don't change either through another descriptor of the same socket.
     #[unconfined]
     fn verify(&mut self, peer: &mut Handshake<'_>) -> Result<Claimed, Rejected> {
         if !self.is_channel_allowed(peer) {
@@ -221,6 +236,10 @@ impl Verifier for KeyProof<'_> {
         let Some(deadline) = deadline_after(self.limit) else { return Err(Rejected::TimedOut) };
         let Some(nonce) = random_nonce() else { return Err(Rejected::NoRandomness) };
 
+        // Otherwise reads ignore the time limit, and a silent peer would keep `fill` spinning until then.
+        if peer.set_nonblocking(false).is_err() {
+            return Err(Rejected::Io);
+        }
         send_challenge(peer, &nonce, deadline)?;
         let mut buffer = [0u8; ANSWER_MAX_LEN];
         let answer = read_answer(peer, &mut buffer, deadline)?;

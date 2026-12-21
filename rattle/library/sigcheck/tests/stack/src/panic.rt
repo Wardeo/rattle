@@ -1,0 +1,20 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Has Rust panic and catch it, from ever deeper frames. No input makes the outside code itself panic, so this leaves
+//! out the frames that such a panic would start from.
+
+#[rust_path = "sigcheck_test_signer"]
+extern "Rust" {
+    fn catches_a_panic(message: &str) -> bool;
+}
+
+fn descend() -> u32 {
+    let is_caught = catches_a_panic("this panic is part of the test");
+    assert!(is_caught);
+    u32::from(is_caught) ^ descend()
+}
+
+fn main() -> u8 {
+    (descend() % 256) as u8
+}

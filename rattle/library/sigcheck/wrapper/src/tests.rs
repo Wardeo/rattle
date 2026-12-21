@@ -3,7 +3,7 @@
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
-use crate::{ed25519_verify_strict, strict_key};
+use crate::{ed25519_verify_strict, is_canonical, refuses_a_panic, strict_key};
 
 /// Public key, message and signature, from RFC 8032, section 7.1: tests 1, 2, 3 and SHA(abc).
 const PUBLISHED: [(&str, &str, &str); 4] = [
@@ -137,20 +137,60 @@ fn refuses_a_weak_key_that_signs_everything() {
     }
 }
 
-/// The largest numbers of 255 bits encode small `y`s a second time.
+/// With the identity as `R`, the equation holds if `S` is the key's secret times the message's hash. So only the
+/// key's holder can make this signature, but `R` has small order. It is for the first published key, and no bytes.
+#[test]
+fn refuses_an_r_of_small_order() {
+    let (key, message, _) = published(0);
+    let mut signature = IDENTITY.to_vec();
+    signature.extend(bytes("756cf9b1d6f0d7a979b9d2af3dc2bc1294ec7cb6daa20eaff534c024fc57920f"));
+    assert!(passes_loosely(&key, &message, &signature));
+    assert!(!ed25519_verify_strict(&key, &message, &signature));
+}
+
+/// No input is known that makes the outside code panic, so this makes its own.
+#[test]
+fn a_panic_is_a_refusal() {
+    assert!(!refuses_a_panic(|| panic!("this panic is part of the test")));
+    assert!(!refuses_a_panic(|| false));
+    assert!(refuses_a_panic(|| true));
+}
+
+/// The largest numbers of 255 bits encode small `y`s a second time. Where `x` is 0, so does the other sign.
+///
+/// The other checks refuse each of these too, so this asks `is_canonical` by itself.
 #[test]
 fn refuses_keys_that_are_not_canonical() {
-    let mut decoded = 0;
+    let mut second_encodings = Vec::new();
     for y in 0..19 {
-        let mut key = [0xff; 32];
-        key[0] = 0xed + y;
-        key[31] = 0x7f;
-        if VerifyingKey::from_bytes(&key).is_ok() {
-            decoded += 1;
+        for sign in [0, 0x80] {
+            let mut key = [0xff; 32];
+            key[0] = 0xed + y;
+            key[31] = 0x7f | sign;
+            second_encodings.push(key);
         }
-        assert!(strict_key(&key).is_none(), "p + {y}");
     }
-    assert!(decoded > 0, "no such key even decodes, so this shows nothing");
+    let mut identity = IDENTITY;
+    identity[31] = 0x80;
+    let mut minus_one = [0xff; 32];
+    minus_one[0] = 0xec;
+    second_encodings.extend([identity, minus_one]);
+
+    let mut decoded = 0;
+    for bytes in &second_encodings {
+        if let Ok(key) = VerifyingKey::from_bytes(bytes) {
+            decoded += 1;
+            assert!(!is_canonical(&key), "{bytes:02x?}");
+        }
+        assert!(strict_key(bytes).is_none(), "{bytes:02x?}");
+    }
+    // Of the 19 `y`s, 12 are on the curve.
+    assert_eq!(decoded, 2 * 12 + 2);
+
+    for index in 0..PUBLISHED.len() {
+        let (key, _, _) = published(index);
+        assert!(is_canonical(&VerifyingKey::from_bytes(key.as_slice().try_into().unwrap()).unwrap()));
+    }
 }
 
 /// Adding the point of order 2 to a good key negates both coordinates. The sum isn't weak, but isn't a key

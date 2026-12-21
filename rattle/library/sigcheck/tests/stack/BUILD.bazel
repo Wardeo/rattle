@@ -1,0 +1,31 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//tests:defs.bzl", "OVERFLOWED", "program_test")
+
+# The signer is for tests alone, so all that links it is too.
+package(default_testonly = True)
+
+# Whether the outside code fits in the 100 KiB of stack that foreign code can count on. Each program calls it from
+# ever deeper frames, so the last calls have little more than that. The Rattle code has to be what overflows. If the
+# outside code does, the status is SIGSEGV's.
+#
+# They need the outside crates to be approved, so they are `manual`. That is NOT RUN, and not a pass.
+[
+    program_test(
+        name = name,
+        cc_deps = [],
+        interpret = False,
+        proved = False,
+        root = "src/%s.rt" % name,
+        rust_deps = rust_deps,
+        status = OVERFLOWED,
+        tags = ["manual"],
+        ulimits = ["-s 1024"],
+        deps = deps,
+    )
+    for name, rust_deps, deps in [
+        ("signature", [], ["//library/sigcheck"]),
+        ("panic", ["//library/sigcheck/wrapper:sigcheck_test_signer"], []),
+    ]
+]

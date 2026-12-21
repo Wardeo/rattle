@@ -12,8 +12,12 @@ To approve a crate, one named person reviews it and edits its record: `status` t
 not to matter here goes in `accepted_advisories` too. Tools must not do this. The names aren't authenticated,
 so a reviewer of the change has to check who made it.
 
-No build script or procedural macro runs. A crate that has a build script is listed below, with the flags that
-stand in for it. Only `_USERS` can depend on a crate here directly.
+No build script or procedural macro runs, and a crate that has build files of its own is refused. A crate that has
+a build script is listed below, with the flags that stand in for it. Only `_USERS` can depend on a crate here
+directly.
+
+`_CRATES` has the version that each crate's flags were read from. For another version, read its Cargo.toml and
+build.rs again, and then change the flags and that version together. Until then every crate is refused.
 
 Follows antt_src.bzl.
 """
@@ -27,36 +31,38 @@ _USERS = {
     "ed25519-dalek": [Label("//library/sigcheck/wrapper:__pkg__")],
 }
 
-def _crate(edition, features = [], skipped_script = None, cfgs = []):
-    return struct(edition = edition, features = features, skipped_script = skipped_script, cfgs = cfgs)
+def _crate(version, edition, features = [], skipped_script = None, cfgs = []):
+    return struct(version = version, edition = edition, features = features, skipped_script = skipped_script, cfgs = cfgs)
 
 # What Cargo would resolve for ed25519-dalek with no default features, on x86-64 Linux with the `fiat` backend.
 _CRATES = {
-    "block-buffer": _crate("2018"),
-    "cfg-if": _crate("2018"),
-    "cpufeatures": _crate("2018"),
-    "crypto-common": _crate("2018"),
+    "block-buffer": _crate("0.10.4", "2018"),
+    "cfg-if": _crate("1.0.4", "2018"),
+    "cpufeatures": _crate("0.2.17", "2018"),
+    "crypto-common": _crate("0.1.7", "2018"),
     "curve25519-dalek": _crate(
+        "4.1.3",
         "2021",
         ["digest"],
         skipped_script = "It only picks the word size and the backend, and on a nightly compiler sets `nightly`, which we leave out.",
         # RUSTSEC-2026-0620 is about the AVX-512 code, which is compiled only for `simd` with `nightly`.
         cfgs = ['curve25519_dalek_backend="fiat"', 'curve25519_dalek_bits="64"'],
     ),
-    "digest": _crate("2018", ["block-buffer", "core-api", "default"]),
-    "ed25519": _crate("2021"),
-    "ed25519-dalek": _crate("2021"),
-    "fiat-crypto": _crate("2018"),
+    "digest": _crate("0.10.7", "2018", ["block-buffer", "core-api", "default"]),
+    "ed25519": _crate("2.2.3", "2021"),
+    "ed25519-dalek": _crate("2.2.0", "2021"),
+    "fiat-crypto": _crate("0.2.9", "2018"),
     "generic-array": _crate(
+        "0.14.7",
         "2015",
         ["more_lengths"],
         skipped_script = "It only sets this flag, for Rust 1.41 and later.",
         cfgs = ["relaxed_coherence"],
     ),
-    "sha2": _crate("2018"),
-    "signature": _crate("2021"),
-    "subtle": _crate("2018"),
-    "typenum": _crate("2018"),
+    "sha2": _crate("0.10.9", "2018"),
+    "signature": _crate("2.2.0", "2021"),
+    "subtle": _crate("2.6.1", "2018"),
+    "typenum": _crate("1.20.0", "2018"),
 }
 
 _RECORD_FIELDS = sorted([
@@ -100,7 +106,7 @@ def parse_lock(text):
     return packages
 
 def lock_problem(packages, expected):
-    """Returns why these packages can't be used, or None. `expected` has the names that they must have."""
+    """Returns why these packages can't be used, or None. `expected` maps each name to the version it must have."""
     names = [it.name for it in packages]
     if sorted(names) != sorted(expected):
         return "it has to list exactly these crates, once each: %s" % ", ".join(sorted(expected))
@@ -109,6 +115,8 @@ def lock_problem(packages, expected):
             return "%s doesn't come from crates.io" % it.name
         if not it.version or not it.version[0].isdigit() or not all([char.isalnum() or char in ".-+" for char in it.version.elems()]):
             return "%s has no exact version" % it.name
+        if it.version != expected[it.name]:
+            return "%s is %s, and its flags in outside_crates.bzl were read from %s" % (it.name, it.version, expected[it.name])
         if not is_sha256(it.sha256):
             return "%s has no SHA-256" % it.name
         for dep in it.deps:
@@ -151,17 +159,55 @@ def approval_problem(package, record):
     return None
 
 def manifest_problem(manifest, has_build_file, skipped_script):
-    """Returns what a downloaded crate would run in a build that nobody has listed, or None."""
-    lines = [line.replace(" ", "").replace("\t", "") for line in manifest.splitlines()]
-    for line in lines:
-        if line.startswith("proc-macro=true") or line.startswith("proc_macro=true"):
-            return "is a procedural macro, which would run in the build"
-    names_script = any([line.startswith("build=") and not line.startswith("build=false") for line in lines])
+    """Returns what a downloaded crate would run in a build that nobody has listed, or None.
+
+    This doesn't parse TOML, which can spell one key in many ways. So it refuses every line that could be such a key,
+    and with that some that are harmless."""
+    for escape in ["\\u", "\\U", "\\x"]:
+        if escape in manifest:
+            return "has an escape in its Cargo.toml, which could hide a key"
+
+    names_script = False
+    for line in manifest.splitlines():
+        line = line.replace(" ", "").replace("\t", "")
+        if "proc-macro" in line or "proc_macro" in line:
+            return "may be a procedural macro, which would run in the build"
+
+        key, equals, value = line.partition("=")
+        if not equals:
+            continue
+        key = key.split(".")[-1].strip("\"'")
+        if key in ["lib", "package"] and value.startswith("{"):
+            return "has its `%s` on one line in its Cargo.toml, which isn't read here" % key
+        if key == "build" and value != "false":
+            if value != '"build.rs"':
+                return "may have a build script that isn't build.rs"
+            names_script = True
+
     if (has_build_file or names_script) and not skipped_script:
         return "has a build script that outside_crates.bzl doesn't list"
     if skipped_script and not has_build_file:
         return "has no build script, though outside_crates.bzl lists one"
     return None
+
+# What Bazel reads to find rules, or where a package or a repository starts.
+_BUILD_FILES = ["BUILD", "BUILD.bazel", "MODULE.bazel", "REPO.bazel", "WORKSPACE", "WORKSPACE.bazel"]
+
+# Starlark has no loop without a bound. No crate here has nearly as many folders.
+_MOST_FOLDERS = 10000
+
+def own_build_file(folder):
+    """Returns a build file in this folder or below it, or None. It could give the crate rules of its own."""
+    pending = [folder]
+    for _ in range(_MOST_FOLDERS):
+        if not pending:
+            return None
+        for it in pending.pop().readdir():
+            if it.basename in _BUILD_FILES:
+                return it
+            if it.is_dir:
+                pending.append(it)
+    fail("%s has too many folders to look through" % folder)
 
 def _refused_crate_impl(ctx):
     fail(ctx.attr.message)
@@ -205,7 +251,7 @@ def _crate_build_file(package, crate, visibility):
     )
 
 def fetch_crate(rctx, url, package, output):
-    """Downloads one crate, and refuses any file but the one with its checksum."""
+    """Downloads one crate, and refuses any file but the one with its checksum, and a crate with a build file."""
     if not is_sha256(package.sha256):
         fail("the outside crate %s has no SHA-256, so it can't be downloaded" % package.name)
     rctx.download_and_extract(
@@ -215,6 +261,13 @@ def fetch_crate(rctx, url, package, output):
         strip_prefix = "%s-%s" % (package.name, package.version),
         type = "tar.gz",
     )
+    refuse_build_files(rctx, package, output)
+
+def refuse_build_files(rctx, package, output):
+    """Fails if the unpacked crate has a build file at any depth. Ours is written after this."""
+    found = own_build_file(rctx.path(output))
+    if found:
+        fail("the outside crate %s %s has a build file of its own: %s" % (package.name, package.version, found))
 
 def _component(package):
     """The entry that the known-issue gate reads."""
@@ -230,7 +283,7 @@ def _component(package):
 
 def _outside_crates_impl(rctx):
     packages = parse_lock(rctx.read(Label("//outside:Cargo.lock")))
-    problem = lock_problem(packages, _CRATES.keys())
+    problem = lock_problem(packages, {name: crate.version for name, crate in _CRATES.items()})
     if problem:
         fail("rattle/outside/Cargo.lock is refused: %s" % problem)
 

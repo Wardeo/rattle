@@ -7,7 +7,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use crate::message::{
-    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, HEAD_LEN, SIGNED_MAX_LEN, Statement, answer_len, read_challenge,
+    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, HEAD_LEN, SIGNED_MAX_LEN, Side, Statement, answer_len, read_challenge,
     signed_message, write_challenge,
 };
 use crate::{Channel, KeyProof, LONGEST_LIMIT, Peer, are_loopback};
@@ -19,7 +19,15 @@ const PEER_NONCE: &[u8; 32] = &[2; 32];
 const KEY: &[u8; 32] = &[3; 32];
 
 fn statement<'a>(audience: &'a str, purpose: &'a str, identity: &'a str) -> Statement<'a> {
-    Statement { listener_nonce: LISTENER_NONCE, peer_nonce: PEER_NONCE, audience, purpose, identity, key: KEY }
+    Statement {
+        side: Side::Connecting,
+        listener_nonce: LISTENER_NONCE,
+        peer_nonce: PEER_NONCE,
+        audience,
+        purpose,
+        identity,
+        key: KEY,
+    }
 }
 
 /// Whether the two statements' bytes are the same.
@@ -33,7 +41,8 @@ fn are_same(left: &Statement<'_>, right: &Statement<'_>) -> bool {
 fn the_signed_bytes_are_fixed() {
     let mut out = [0; SIGNED_MAX_LEN];
     let message = signed_message(&statement("listener", "control", IDENTITY), &mut out).unwrap();
-    let rest = message.strip_prefix(b"wardeo identity proof 1\0").unwrap();
+    // The 1 is the side that made the connection.
+    let rest = message.strip_prefix(b"wardeo identity proof 1\0\x01").unwrap();
     let rest = rest.strip_prefix(&[1u8; 32]).unwrap();
     let rest = rest.strip_prefix(&[2u8; 32]).unwrap();
     let rest = rest.strip_prefix(b"\x08listener\x07control").unwrap();
@@ -42,12 +51,27 @@ fn the_signed_bytes_are_fixed() {
         .unwrap();
     let rest = rest.strip_prefix(&[32u8]).unwrap();
     assert!(rest == &[3u8; 32]);
+
+    let accepting = Statement { side: Side::Accepting, ..statement("listener", "control", IDENTITY) };
+    let message = signed_message(&accepting, &mut out).unwrap();
+    assert!(message.starts_with(b"wardeo identity proof 1\0\x02"));
+}
+
+/// The longest parts fill the buffer, and still fit.
+#[test]
+fn the_longest_statement_fits() {
+    let long = [b'a'; 192];
+    let identity = core::str::from_utf8(&long).unwrap();
+    let name = core::str::from_utf8(long.get(..64).unwrap()).unwrap();
+    let mut out = [0; SIGNED_MAX_LEN];
+    assert!(signed_message(&statement(name, name, identity), &mut out).unwrap().len() == SIGNED_MAX_LEN);
 }
 
 #[test]
 fn each_part_changes_the_signed_bytes() {
     let first = statement("listener", "control", IDENTITY);
     assert!(are_same(&first, &first));
+    assert!(!are_same(&first, &Statement { side: Side::Accepting, ..first }));
     assert!(!are_same(&first, &Statement { listener_nonce: &[9; 32], ..first }));
     assert!(!are_same(&first, &Statement { peer_nonce: &[9; 32], ..first }));
     assert!(!are_same(&first, &Statement { listener_nonce: PEER_NONCE, peer_nonce: LISTENER_NONCE, ..first }));
