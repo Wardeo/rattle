@@ -1,0 +1,8 @@
+# Keep build output, caches and VCS data out of the image build context.
+**/.git
+rattle/build
+rattle/bazel-*
+rattle/tests/outside/bazel-*
+antt/target
+**/target
+**/user.bazelrc

@@ -1,0 +1,52 @@
+# Wardeo fork of Rattle on Chainguard's Wolfi (glibc, minimal, signed packages).
+#
+# STATUS: NOT RUN. Written Dec 21 2026 against Wolfi's package names; the Debian
+# Containerfile is the proven path until this one has bootstrapped once.
+#
+#   docker build -f wardeo/container/Containerfile.wolfi --target toolchain -t wardeo/rattle:wolfi .
+#
+# Pin the base by digest before relying on it:
+#   crane digest cgr.dev/chainguard/wolfi-base:latest
+
+ARG WOLFI_BASE=cgr.dev/chainguard/wolfi-base:latest
+
+FROM ${WOLFI_BASE} AS base
+ARG BAZELISK_VERSION=v1.25.0
+ARG BAZELISK_SHA256=fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
+USER root
+RUN apk add --no-cache bash coreutils findutils grep sed gawk diffutils \
+      gcc glibc-dev binutils git curl ca-certificates-bundle python-3 zip unzip xz make patch file \
+ && curl -fsSL -o /usr/local/bin/bazel \
+      "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" \
+ && echo "${BAZELISK_SHA256}  /usr/local/bin/bazel" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/bazel \
+ && (id -u nonroot >/dev/null 2>&1 || adduser -D -u 65532 nonroot)
+ENV RUSTUP_HOME=/home/nonroot/.rustup CARGO_HOME=/home/nonroot/.cargo \
+    PATH=/home/nonroot/.cargo/bin:$PATH LC_ALL=C.UTF-8
+USER 65532:65532
+WORKDIR /opt/rattle
+COPY --chown=65532:65532 antt/rust-toolchain.toml /tmp/antt-toolchain/rust-toolchain.toml
+RUN cd /tmp/antt-toolchain \
+ && curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh \
+ && sh /tmp/rustup.sh -y --profile minimal --default-toolchain stable --no-modify-path \
+ && rustup show \
+ && rustup target add x86_64-unknown-linux-musl \
+ && rm -rf /tmp/rustup.sh /tmp/antt-toolchain
+
+FROM base AS bootstrap
+COPY --chown=65532:65532 . /opt/rattle
+RUN cd /opt/rattle/rattle && ./bootstrap.sh && sha256sum build/rattle > build/rattle.sha256
+
+# The toolchain stage is the same as in the Debian Containerfile.
+FROM base AS toolchain
+COPY --from=bootstrap --chown=65532:65532 /opt/rattle /opt/rattle
+RUN cd /opt/rattle/rattle/build \
+ && find . -mindepth 1 -maxdepth 1 ! -name rattle ! -name rattle.sha256 ! -name checked ! -name cargo -exec rm -rf {} + \
+ && sha256sum -c rattle.sha256
+ENV RATTLE_HOME=/opt/rattle/rattle
+RUN cd /opt/rattle/rattle/tests/outside \
+ && printf 'common --repository_cache=/home/nonroot/.cache/bazel-repo\n' > /opt/rattle/rattle/user.bazelrc \
+ && bazel build --nobuild :program && bazel shutdown
+COPY --chown=65532:65532 wardeo/container/entrypoint.sh /usr/local/bin/rattle-entry
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/rattle-entry"]

@@ -1,0 +1,70 @@
+# Wardeo fork of Rattle: run the toolchain and the security checks in containers.
+#
+#   docker compose -f wardeo/container/compose.yaml build toolchain       # 4-6 h the first time
+#   PROJECT=/path/to/your/rattle/project \
+#     docker compose -f wardeo/container/compose.yaml run --rm rattle build //...
+#   docker compose -f wardeo/container/compose.yaml run --rm security     # MagicSword intel
+#   docker compose -f wardeo/container/compose.yaml run --rm malcontent   # Chainguard malcontent
+#   wardeo/security/scan.sh --baseline <upstream build/rattle>         # all checks + diff
+#
+# Hardened by default: non-root, read-only root filesystem, every capability
+# dropped, no privilege escalation, and no network (the image carries Bazel's
+# downloads). Each project gets its own cache volume: Rattle's antt cache trusts
+# its contents, so caches are never shared between checkouts.
+
+name: wardeo-rattle
+
+x-hardened: &hardened
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,size=4g
+
+services:
+  toolchain:
+    image: wardeo/rattle:dev
+    build:
+      context: ../..
+      dockerfile: wardeo/container/Containerfile
+      target: toolchain
+    profiles: [build]
+
+  rattle:
+    <<: *hardened
+    image: wardeo/rattle:dev
+    network_mode: none
+    working_dir: /work
+    volumes:
+      - ${PROJECT:-.}:/work
+      - rattle-cache:/home/rattle/.cache/bazel-out
+    # Bazel's server needs a writable home for its lock and install base.
+    environment:
+      HOME: /home/rattle
+      TEST_TMPDIR: /tmp
+
+  security:
+    <<: *hardened
+    image: wardeo/rattle-security:dev
+    build:
+      context: ../..
+      dockerfile: wardeo/security/Containerfile
+    # MagicSword catalogs are fetched at image build, pinned and checksummed; the scan is offline.
+    network_mode: none
+    volumes:
+      - ../..:/scan:ro
+    command: ["--allow", "/scan/wardeo/security/allow.tsv", "/scan"]
+
+  malcontent:
+    <<: *hardened
+    # Chainguard malcontent, pinned by digest (wardeo/security/pins.env).
+    image: cgr.dev/chainguard/malcontent@sha256:89790d51f9ad4ec707c003ed8a89267904e0d775a1bba5d38005236df7123647
+    network_mode: none
+    volumes:
+      - ../..:/scan:ro
+    command: ["--format", "simple", "scan", "/scan/rattle/third_party"]
+
+volumes:
+  rattle-cache:
+    name: wardeo-rattle-cache-${COMPOSE_PROJECT_KEY:-default}

@@ -1,0 +1,84 @@
+# Wardeo fork of Rattle: container build.
+#
+# Targets:
+#   base       build tools only (rustup, bazelisk, the musl target, a non-root user)
+#   bootstrap  base + ./bootstrap.sh run once (4-6 h on 12+ cores, 32 GiB)
+#   toolchain  the source tree and the bootstrapped compiler at /opt/rattle, Bazel's
+#              downloads pre-fetched, so a container can build Rattle programs with
+#              no network at all (--network=none works)
+#
+#   docker build -f wardeo/container/Containerfile --target toolchain -t wardeo/rattle:dev .
+#
+# Proven base: Debian bookworm via the official Rust image (this is what the first
+# Wardeo bootstrap ran on, Dec 21 2026). A Chainguard Wolfi variant is in
+# Containerfile.wolfi. Everything is fetched over HTTPS only: some build hosts
+# (ours included) block plain HTTP egress.
+
+ARG RUST_IMAGE=docker.io/library/rust:1.89-bookworm
+# bootstrap (default) builds the compiler here; prebuilt takes it from a build context:
+#   docker build ... --build-arg COMPILER_FROM=prebuilt --build-context prebuilt=/path/to/dir-with-rattle
+ARG COMPILER_FROM=bootstrap
+
+FROM ${RUST_IMAGE} AS base
+ARG BAZELISK_VERSION=v1.25.0
+ARG BAZELISK_SHA256=fd8fdff418a1758887520fa42da7e6ae39aefc788cf5e7f7bb8db6934d279fc4
+ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/debian.sources \
+ && apt-get update -q \
+ && apt-get install -y -q --no-install-recommends python3 zip unzip xz-utils make patch file \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /usr/local/bin/bazel \
+      "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" \
+ && echo "${BAZELISK_SHA256}  /usr/local/bin/bazel" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/bazel \
+ && useradd --uid 65532 --create-home --shell /bin/bash rattle
+# rustup's home must be writable by the build user: antt's rust-toolchain.toml
+# pins a nightly that rustup installs on first use.
+ENV RUSTUP_HOME=/home/rattle/.rustup CARGO_HOME=/home/rattle/.cargo \
+    PATH=/home/rattle/.cargo/bin:/usr/local/cargo/bin:$PATH
+USER 65532:65532
+WORKDIR /opt/rattle
+COPY --chown=65532:65532 antt/rust-toolchain.toml /tmp/antt-toolchain/rust-toolchain.toml
+RUN cd /tmp/antt-toolchain \
+ && curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh \
+ && sh /tmp/rustup.sh -y --profile minimal --default-toolchain stable --no-modify-path \
+ && rustup show \
+ && rustup target add x86_64-unknown-linux-musl \
+ && rm -rf /tmp/rustup.sh /tmp/antt-toolchain
+
+FROM base AS bootstrap
+COPY --chown=65532:65532 . /opt/rattle
+# antt's cache lives under build/stage1, which bootstrap.sh wipes on every start;
+# a re-run of this stage is a full rebuild, so keep the layer cached.
+RUN cd /opt/rattle/rattle && ./bootstrap.sh && sha256sum build/rattle > build/rattle.sha256
+
+FROM base AS prebuilt-tree
+COPY --chown=65532:65532 . /opt/rattle
+COPY --from=prebuilt --chown=65532:65532 rattle /opt/rattle/rattle/build/rattle
+RUN cd /opt/rattle/rattle && sha256sum build/rattle > build/rattle.sha256
+
+FROM bootstrap AS bootstrap-tree
+FROM ${COMPILER_FROM}-tree AS compiler
+
+FROM base AS toolchain
+COPY --from=compiler --chown=65532:65532 /opt/rattle /opt/rattle
+# Drop the intermediate stages; keep the compiler, its checksum and any proof results.
+RUN cd /opt/rattle/rattle/build \
+ && find . -mindepth 1 -maxdepth 1 ! -name rattle ! -name rattle.sha256 ! -name checked ! -name cargo -exec rm -rf {} + \
+ && sha256sum -c rattle.sha256
+# Pre-fetch everything Bazel downloads (rules_rust's nightly toolchain and the rest)
+# into a repository cache inside the image, then build the outside-module example
+# against it, so later builds need no network.
+ENV RATTLE_HOME=/opt/rattle/rattle \
+    BAZELISK_HOME=/home/rattle/.cache/bazelisk
+RUN cd /opt/rattle/rattle/tests/outside \
+ && printf 'common --repository_cache=/home/rattle/.cache/bazel-repo\n' > /opt/rattle/rattle/user.bazelrc \
+ && bazel build --nobuild :program \
+ && bazel shutdown
+COPY --chown=65532:65532 wardeo/container/entrypoint.sh /usr/local/bin/rattle-entry
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/rattle-entry"]
+CMD ["--help"]
+LABEL org.opencontainers.image.source="https://github.com/Wardeo/rattle" \
+      org.opencontainers.image.description="Rattle compiler toolchain (Wardeo fork), offline-capable" \
+      org.opencontainers.image.licenses="Apache-2.0"

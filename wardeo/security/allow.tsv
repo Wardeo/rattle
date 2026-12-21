@@ -1,0 +1,2 @@
+# Allowed intel findings: <path glob>\t<indicator glob>\t<reason>
+# Each line needs a reason a reviewer can check. Empty on purpose until the first scan.

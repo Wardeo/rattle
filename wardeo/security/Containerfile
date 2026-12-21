@@ -1,0 +1,31 @@
+# Intel scanner image: MagicSword's LOLDrivers YARA rules and LOLRMM catalog,
+# pinned and checksummed at build time, run with YARA-X on Chainguard's Python.
+# The scan itself needs no network (compose runs it with network_mode: none).
+#
+#   docker build -f wardeo/security/Containerfile -t wardeo/rattle-security:dev .
+#
+# Catalog commits and checksums are read from wardeo/security/pins.env at build time;
+# the image digests and package versions below must match it.
+
+ARG PYTHON_DEV_IMAGE=cgr.dev/chainguard/python@sha256:db6cb493d69285a0f262ada9c15f64374b82ccd9506752384dd5a74c8b704abe
+ARG PYTHON_IMAGE=cgr.dev/chainguard/python@sha256:7eb1dd3d8c89dddc1d6076cd6e200ee8b25dcbc2e4090ba02845f70f0bb39c5a
+
+FROM ${PYTHON_DEV_IMAGE} AS build
+ARG YARA_X_VERSION=1.25.0
+ARG PYYAML_VERSION=6.0.5
+WORKDIR /home/nonroot
+RUN python -m venv venv \
+ && venv/bin/pip install --no-cache-dir "yara-x==${YARA_X_VERSION}" "pyyaml==${PYYAML_VERSION}"
+COPY wardeo/security/pins.env wardeo/security/fetch_intel.py /tmp/
+RUN python /tmp/fetch_intel.py /tmp/pins.env /home/nonroot/intel
+
+FROM ${PYTHON_IMAGE}
+COPY --from=build /home/nonroot/venv /home/nonroot/venv
+COPY --from=build /home/nonroot/intel /opt/security/intel
+COPY wardeo/security/intel_scan.py /opt/security/intel_scan.py
+USER 65532:65532
+ENTRYPOINT ["/home/nonroot/venv/bin/python", "/opt/security/intel_scan.py", "--intel", "/opt/security/intel"]
+CMD ["/scan"]
+LABEL org.opencontainers.image.source="https://github.com/Wardeo/rattle" \
+      org.opencontainers.image.description="LOLDrivers + LOLRMM checks for the Wardeo Rattle fork" \
+      org.opencontainers.image.licenses="Apache-2.0"
