@@ -1035,6 +1035,8 @@ pub from Rattle.core.crate.proofs.Unsafe.Memory.Unaligned {𝓁} use
     ptr-unaligned-swap-by_hand, ptr-unaligned-impl-const-T-read_unaligned-by_hand,
     ptr-unaligned-impl-mut-T-2-read_unaligned-by_hand,
     ptr-unaligned-impl-mut-T-write_unaligned-by_hand, ptr-unaligned-impl-mut-T-swap-by_hand
+pub from Rattle.core.crate.proofs.Unsafe.Memory.Volatile {𝓁} use
+    ptr-volatile-write_volatile-by_hand, ptr-volatile-impl-mut-T-write_volatile-by_hand
 pub from Rattle.core.crate.proofs.Unsafe.Memory.RawBytes {𝓁} use
     ptr-bytes-write_bytes-by_hand, ptr-bytes-impl-mut-T-write_bytes-by_hand
 pub from Rattle.core.crate.proofs.Unsafe.Memory.Swapping {𝓁} use

@@ -1,0 +1,40 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! `ptr::write_volatile`, beside a plain write that nothing reads.
+
+use crate::Rule;
+use x64::{Imm, Op};
+
+/// What each sample writes.
+const MARK: u32 = 0x5A5A5A5A;
+
+pub const RULES: [Rule; 3] = [
+    (
+        "forgotten_write",
+        "a plain write that nothing reads is dropped",
+        |it| it.assembled_ops(makes_mark) == 0,
+    ),
+    (
+        "volatile_write",
+        "a volatile write that nothing reads stays",
+        |it| it.assembled_ops(makes_mark) == 1,
+    ),
+    (
+        "volatile_twice",
+        "a volatile write stays though the next covers it",
+        |it| it.assembled_ops(makes_mark) == 1,
+    ),
+];
+
+/// The mark is in the store itself, or goes to a register first. A write that is dropped leaves neither.
+fn makes_mark(op: Op) -> bool {
+    match op {
+        Op::StoreImm {
+            imm: Imm::I32 { bits },
+            ..
+        } => bits == MARK,
+        Op::Const { value, .. } => value == MARK as u64,
+        _ => false,
+    }
+}

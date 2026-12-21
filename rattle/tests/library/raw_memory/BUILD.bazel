@@ -125,3 +125,14 @@ program_test(
     root = "constants.rs",
     deps = ["//library/std"],
 )
+
+program_test(
+    name = "volatile",
+    srcs = ["volatile.rt"],
+    optimize_too = True,
+    output = "volatile.stdout",
+    # It follows raw pointers, and has no proofs.
+    proved = False,
+    root = "volatile.rt",
+    deps = ["//library/std"],
+)

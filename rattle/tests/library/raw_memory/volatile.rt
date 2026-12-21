@@ -1,0 +1,50 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! What `write_volatile` leaves in memory. `compiler/backend/codegen/optimizing/tests/rules` checks that
+//! the write stays in the code.
+
+#![dialect(Rust)]
+
+use std::ptr;
+
+#[derive(Clone, Copy, Debug)]
+struct Key {
+    id: u8,
+    words: [u64; 3],
+}
+
+struct Loud(u8);
+
+impl Drop for Loud {
+    fn drop(&mut self) {
+        println!("dropped {}", self.0);
+    }
+}
+
+fn wipe(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        unsafe { ptr::write_volatile(&raw mut *byte, 0) };
+    }
+}
+
+fn main() {
+    let mut bytes = [9u8; 5];
+    wipe(&mut bytes[1..4]);
+    println!("{bytes:?}");
+    wipe(&mut bytes[..0]);
+    println!("{bytes:?}");
+
+    let mut key = Key { id: 1, words: [2, 3, 4] };
+    let place = &raw mut key;
+    unsafe { place.write_volatile(Key { id: 5, words: [6, 7, 8] }) };
+    println!("{key:?}");
+
+    let mut unit = ();
+    unsafe { ptr::write_volatile(&raw mut unit, ()) };
+
+    // The value that was there isn't dropped.
+    let mut loud = Loud(1);
+    unsafe { ptr::write_volatile(&raw mut loud, Loud(2)) };
+    println!("{}", loud.0);
+}
