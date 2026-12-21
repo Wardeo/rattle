@@ -19,7 +19,7 @@ rattle_library(
 
 filegroup(
     name = "sources",
-    srcs = glob(["src/**/*.rt"]),
+    srcs = glob(["src/**/*.rt"]) + glob(["src/**/*.wdo"], allow_empty = True),
     visibility = ["//visibility:public"],
 )
 

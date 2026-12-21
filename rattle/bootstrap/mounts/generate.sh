@@ -55,7 +55,8 @@ constants() {
 # The prefix of a file's names.
 prefix() {
   local path=${1#src/}
-  [ "$path" = lib.rt ] || tr / - <<< "${path%.rt}-"
+  path=${path%.rt} path=${path%.wdo}
+  [ "$path" = lib ] || tr / - <<< "$path-"
 }
 
 write_types() {

@@ -1,17 +1,17 @@
 error: outside a `.rs` file, a condition is `test` alone, or made of features
- --> feature_conditions.rt:4:1
+ --> feature_conditions.wdo:4:1
   |
 4 | #[cfg(any(test, feature = "loud"))]
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: outside a `.rs` file, a condition is `test` alone, or made of features
- --> feature_conditions.rt:7:1
+ --> feature_conditions.wdo:7:1
   |
 7 | #[cfg(all(feature = "loud", unix))]
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: outside a `.rs` file, a feature can't leave out a contract, a macro or a `mod name;`
-  --> feature_conditions.rt:11:1
+  --> feature_conditions.wdo:11:1
    |
 11 | #[total]
    | ^^^^^^^^

@@ -20,9 +20,12 @@ name() {
   echo "${1##*[/:]}"
 }
 
-# The file of a crate's root module. A generated one is under build/.
+# The file of a crate's root module. A generated one is under build/. With two, it prints neither, and fails.
 root() {
-  ls "${1%:*}"/src/{lib,main}.rt "build/${1%:*}/src/lib.rt" 2> /dev/null || true
+  local files
+  files=$(ls "${1%:*}"/src/{lib,main}.{rt,wdo} "build/${1%:*}/src/lib.rt" 2> /dev/null || true)
+  if [[ $files = *$'\n'* ]]; then echo "error: $1 has more than one root:"$'\n'"$files" >&2; return 1; fi
+  echo "$files"
 }
 
 dependencies() {
@@ -78,7 +81,7 @@ hash_compiler() {
   for crate in $(crates compiler/cli/rattle | grep -v cli/source-hash); do
     folders+=("$(dirname "$(root "$crate")")")
   done
-  bazel/hash_sources.sh $(find "${folders[@]}" -name '*.rt')
+  bazel/hash_sources.sh $(find "${folders[@]}" -name '*.rt' -o -name '*.wdo')
 }
 
 # The license header of a file of the model of x86, if it has one. The locks' sums leave it out, so it has only comments.

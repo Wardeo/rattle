@@ -6,7 +6,7 @@ It is sugar for ordinary Rattle. The borrow checker, MIR, the logic and the back
 
 ## `.rs` files
 
-A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;` finds `name.rt`, `name.rs` or `name/mod.rs`, and it is an error to have two. A crate's root may be either. In a `.rs` file, `#[path = ".."]` names a module's file or folder, inside the folder of the crate's root. What it leads to is read as `.rs`, whatever its name, and can't be `.rt`.
+A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;` finds `name.rt`, `name.wdo`, `name.rs` or `name/mod.rs`, and it is an error to have two. A crate's root may have any of the three endings. What this page says of a `.rt` file holds for a `.wdo` one too. In a `.rs` file, `#[path = ".."]` names a module's file or folder, inside the folder of the crate's root. What it leads to is read as `.rs`, whatever its name, and can't be `.rt` or `.wdo`.
 
 - **It covers that file alone.** A `.rt` submodule of it is plain Rattle, unless that has the attribute.
 - **You can't write a contract, ghost code or `#![dialect(..)]` in it,** and nor can a macro. Marks such as `#[total]` count as contracts. To add one, rename the file to `.rt` and give it the attribute. Its crate's marks and its traits' clauses still apply.

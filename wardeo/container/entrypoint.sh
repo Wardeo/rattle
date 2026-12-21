@@ -1,5 +1,5 @@
 #!/bin/bash
-# Entry point of the wardeo/rattle toolchain image.
+# Entry point of the toolchain image of the Wardeo language, wardeo/rattle.
 #
 #   rattle-entry <bazel args>      run Bazel in /work (your project), e.g. build //...
 #   rattle-entry rattle <args>     run the compiler itself

@@ -172,7 +172,7 @@ impl<'a> Sources<'a> {
                 ),
                 Error::NoRequires(place, name) => {
                     let text = format!(
-                        "a proved function uses `{}`, which is foreign and unsafe\ndeclare it in a `.rt` file, with a `requires` that says when it may be called\nmark it `safe` only if it is safe at any arguments, since proofs then assume that",
+                        "a proved function uses `{}`, which is foreign and unsafe\ndeclare it in a `.rt` or `.wdo` file, with a `requires` that says when it may be called\nmark it `safe` only if it is safe at any arguments, since proofs then assume that",
                         name.as_str()
                     );
                     match place {

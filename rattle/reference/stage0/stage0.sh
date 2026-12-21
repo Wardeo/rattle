@@ -71,10 +71,18 @@ texts() { for word; do printf 'text "%s" ∷ ' "$word"; done; echo '[]'; }
 
 # pieces NAME ROOT: lists a crate's files, each with its module's path. A huge line is cut between constants.
 pieces() {
-  local root file count=0
+  local root file files twice count=0
   root=$(cd "$(dirname "$manifest")" && realpath -e --no-symlinks "$2")
-  find "${root%/*}" -name '*.rt' -printf '%P\n' | sort | while read -r file; do
-    [ "$file" = "${root##*/}" ] && module= || module=${file%.rt}
+  files=$(find "${root%/*}" \( -name '*.rt' -o -name '*.wdo' \) -printf '%P\n' | sort)
+  twice=$(sed -En 's/\.(rt|wdo)$//p' <<< "$files" | sort | uniq -d)
+  if [ "$twice" ]; then
+    while read -r file; do
+      echo "error: ${root%/*}/$file.rt and ${root%/*}/$file.wdo are files of the same module, so remove one" >&2
+    done <<< "$twice"
+    exit 1
+  fi
+  while read -r file; do
+    [ "$file" = "${root##*/}" ] && module= || module=${file%.*}
     awk -v stem="pieces/$1.$((count += 1))." -v module="${module//\// }" '
       function start() { close(out); out = stem (++n); printf "" > out; print out, module }
       BEGIN { start() }
@@ -86,7 +94,7 @@ pieces() {
         }
         print > out
       }' "${root%/*}/$file"
-  done
+  done <<< "$files"
 }
 
 # Syntax, in batches of a crate's files.

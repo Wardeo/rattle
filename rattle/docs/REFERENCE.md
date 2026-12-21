@@ -1,5 +1,7 @@
 # Rattle reference
 
+This fork calls the language [Wardeo](../README.md).
+
 In Rattle each value has one owner, who can lend it to many readers with `&`, or to one writer with `&mut`. It has structs, enums, pattern matching, generics, traits, closures and `async`.
 
 **Where the types can't show that code is safe, Rattle asks for a proof.** The same proofs can show that it is correct.
@@ -10,7 +12,7 @@ Most examples here are from our tests.
 
 | Path | What it holds |
 |---|---|
-| `src/` | The code and its contracts, in `.rt` files. Code with no contracts may be in `.rs` files. |
+| `src/` | The code and its contracts, in `.rt` or `.wdo` files, which mean the same. Code with no contracts may be in `.rs` files. |
 | `specs/` | The definitions that contracts use, in AnTT |
 | `proofs/` | The proofs, in AnTT |
 | `lemmas/` | Proofs that other crates may import. They are the modules below `specs/Lemmas.antt`, which lists them. With `pub mod Lemmas` in `specs/Lib.antt`, they are `Rattle.CRATE.specs.Lemmas.NAME`. |
@@ -25,7 +27,7 @@ rattle_binary(
 )
 ```
 
-The rule's name is the crate's, so it has to be an identifier, and not a keyword. The crate's root is `src/main.rt` or `src/lib.rt`. By default, every rule in a Bazel package takes that package's `src/`, `specs/` and `proofs/`, so give a library with proofs and its binary a folder each.
+The rule's name is the crate's, so it has to be an identifier, and not a keyword. The crate's root is `src/main.rt` or `src/lib.rt`, or either with `.wdo`. A module with two files, such as `a.rt` and `a.wdo`, is an error. By default, every rule in a Bazel package takes that package's `src/`, `specs/` and `proofs/`, so give a library with proofs and its binary a folder each.
 
 A crate may be in a Bazel module of your own, as [this one](../tests/outside) is. Copy `.bazelversion` there, and write our labels as `@rattle//library/std`, and our flags as `--@rattle//bazel:max_type_depth`. A crate is visible to every package unless its rule says otherwise, but a `rattle_logic` needs a `visibility` for that. Each module checks the logic and the library's proofs again.
 
@@ -67,7 +69,7 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `stack_size` | The stack size in bytes, when `ulimit -s` is too large. [A library that foreign code calls](../compiler/backend/abi/ffi/README.md#a-library) ignores `ulimit -s`. |
 | `processor` | Which processor's `asm fn`s run their code. A verdict with such code holds only there. |
 | `const_eval` | Its constants run another crate's `const fn`, or need the layout of another crate's type |
-| `crate_features` | Its `cfg` features. In a `.rt` file, a false one [can't leave out a contract](../tests/dialect/README.md#conditions). |
+| `crate_features` | Its `cfg` features. In a `.rt` or `.wdo` file, a false one [can't leave out a contract](../tests/dialect/README.md#conditions). |
 | `crate_edition`, `crate_env`, `debug_assertions` | The edition, `env!` values and debug assertions of its `.rs` files |
 | `included_files` | Files outside the folder of its root that its `include_str!`s may read. Each is named by its label, and no folder or pattern stands for the files in it. Paths are followed from the root, so those from a root that Bazel generates don't lead to source files. |
 | `proved` | `False` skips its proofs |
@@ -99,7 +101,7 @@ It compiles the crate and checks no proofs, so it can't test that a proof fails.
 
 ### Examples in doc comments
 
-`rattle_doc_test` compiles and runs the fenced code blocks in the `///` and `//!` comments of a library's `.rt` and `.rs` files:
+`rattle_doc_test` compiles and runs the fenced code blocks in the `///` and `//!` comments of a library's `.rt`, `.wdo` and `.rs` files:
 
 ```
 load("@rattle//bazel:rules.bzl", "rattle_doc_test", "rattle_library")

@@ -5,10 +5,10 @@ load("//tests:defs.bzl", "PANICKED", "program_test")
 
 [
     program_test(
-        name = src.removesuffix(".rt"),
+        name = src.rpartition(".")[0],
         srcs = [src],
         root = src,
         status = PANICKED,
     )
-    for src in glob(["*.rt"])
+    for src in glob(["*.rt"]) + glob(["*.wdo"], allow_empty = True)
 ]

@@ -1,12 +1,14 @@
 ---
 name: rattle
-description: Write, prove and speed up Rattle programs (.rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
+description: Write, prove and speed up programs in the Wardeo language, a fork of Rattle (.wdo and .rt files, with specs/ and proofs/ in AnTT). Use for contracts, loop invariants, open goals, proof errors and fast code under a fixed spec.
 license: Apache-2.0
 ---
 
-# Writing and proving Rattle
+# Writing and proving the Wardeo language
 
-Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda. Paths here start at the root of Rattle's repository, which holds `rattle/` and `antt/`. From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.
+The Wardeo language is Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic. Its compiler and folders are still named `rattle`, and most documents call it Rattle. End a new source file in `.wdo`. A `.rt` file means the same, and a module may have only one file.
+
+It looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda. Paths here start at the root of the language's repository, which holds `rattle/` and `antt/`. From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.
 
 Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide leaves you to find out. For AnTT's syntax and tactics, use the `antt` skill. Search the long documents by heading, and don't read them whole.
 
@@ -33,7 +35,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(name = "sift", deps = ["@rattle//library/std"])
 ```
 
-`src/lib.rt`. Without the first line, each goal also has to hold for a 32-bit `usize`.
+`src/lib.wdo`. Without the first line, each goal also has to hold for a 32-bit `usize`.
 
 ```rattle
 #![targets("x86_64-linux")]
@@ -135,7 +137,7 @@ pub find-returns-clause-miss {𝓁} : find-returns-clause-miss-goal {𝓁}
 find-returns-clause-miss known _ i found = grind (elements, known.loop-i.invariant i)
 ```
 
-The guide's `pub from .. use auto as default_tactic` is the same as a rule set of just `auto`. A clause in `.rt` sees only the names of `RattleGenerated.Prelude`, `specs.NAME`, `types.NAME` and what a `ghost { from .. use .. };` brings.
+The guide's `pub from .. use auto as default_tactic` is the same as a rule set of just `auto`. A clause sees only the names of `RattleGenerated.Prelude`, `specs.NAME`, `types.NAME` and what a `ghost { from .. use .. };` brings.
 
 ## How clauses see values
 

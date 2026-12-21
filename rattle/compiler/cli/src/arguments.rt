@@ -508,6 +508,7 @@ impl<'a> Arguments<'a> {
     /// A step also reads source files that no argument names.
     fn may_read(&self, path: &str) -> bool {
         path.ends_with(".rt")
+            || path.ends_with(".wdo")
             || (path.ends_with(".rs") && !matches!(self.step, Step::Shims))
             || path.ends_with(".antt")
             || (matches!(self.step, Step::Build) && is_of_a_built_crate(path))

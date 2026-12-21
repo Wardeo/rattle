@@ -1,7 +1,7 @@
 // Copyright 2026 Wardeo
 // SPDX-License-Identifier: Apache-2.0
 
-//! The conditions about features that a `.rt` file can have.
+//! The conditions about features that a `.rt` or `.wdo` file can have.
 
 #![dialect(Rust)]
 

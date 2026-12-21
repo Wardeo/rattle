@@ -1,6 +1,6 @@
-# Rattle
+# The Wardeo language
 
-This folder contains the Rattle language: its compiler, program logic, standard library and examples. If you are new to Rattle, build the compiler below and then read [the guide](docs/GUIDE.md).
+This folder contains the Wardeo language: its compiler, program logic, standard library and examples. It is [Wardeo's fork](../wardeo/README.md) of Anthropic's [Rattle](https://github.com/anthropics/rattle), not affiliated with or endorsed by Anthropic. The documentation here is mostly upstream's. Where it says Rattle, it means this language and its tools. If you are new to it, build the compiler below and then read [the guide](docs/GUIDE.md).
 
 ## How it works
 

@@ -1,17 +1,43 @@
-# Wardeo fork of Rattle
+# The Wardeo language, a fork of Rattle
 
-This is [Wardeo](https://github.com/Wardeo)'s fork of [anthropics/rattle](https://github.com/anthropics/rattle)
-(Apache-2.0). What Wardeo adds lives in this `wardeo/` folder, `.devcontainer/` and `.dockerignore`, apart from
-the fixes and libraries under [Gaps](#gaps-found-and-what-we-are-doing), which have to sit in `rattle/`. So
-the upstream tree stays easy to rebase onto. The fork tracks upstream `main` (forked at `3237c149`, "Initial
-release").
+The Wardeo language is [Wardeo](https://github.com/Wardeo)'s fork of Anthropic's
+[Rattle](https://github.com/anthropics/rattle) (Apache-2.0). It is not affiliated with or endorsed by Anthropic.
+On this page, "Wardeo" alone is the company.
 
-It adds three things:
+What Wardeo adds lives in this `wardeo/` folder, `.devcontainer/`, `.dockerignore` and `.gitattributes`, apart
+from the `.wdo` ending and the fixes and libraries under [Gaps](#gaps-found-and-what-we-are-doing), which have
+to sit in `rattle/`. So the upstream tree stays easy to rebase onto. The fork tracks upstream `main` (forked at
+`3237c149`, "Initial release").
 
-1. **Containers.** Build, use and check Rattle without installing anything on the host.
+It adds four things:
+
+1. **Containers.** Build, use and check the language without installing anything on the host.
 2. **Security checks.** These use open-source threat intelligence from [MagicSword](https://github.com/magicsword-io)
    and [Chainguard](https://github.com/chainguard-dev).
-3. **Fixes for gaps found while translating real Rust crates into Rattle.** See [Gaps](#gaps-found-and-what-we-are-doing).
+3. **Fixes for gaps found while translating real Rust crates into the language.** See [Gaps](#gaps-found-and-what-we-are-doing).
+4. **A name and a file ending.** See [the next section](#the-name-and-the-wdo-ending).
+
+## The name and the `.wdo` ending
+
+**Status: written, and NOT RUN.** Nothing has compiled, proved or tested this yet.
+
+A `.wdo` file means exactly what a `.rt` file does. A crate may mix the two, and its root may be either.
+
+- **One module, one file.** If a module could be read from two files, such as `a.rt` and `a.wdo`, or `a.wdo` and
+  `a/mod.rs`, the compiler and the Bazel rules refuse it and name both. As upstream has it, a rule that sets
+  `root` may keep a `lib.rs` beside a `lib.rt`, but neither may be beside a `lib.wdo`.
+- **Upstream's files keep `.rt`,** so that upstream's fixes still merge. Files that Wardeo wrote end in `.wdo`, but
+  for `.rs` ones and a few that test how the endings mix.
+- **Two files that Wardeo wrote keep `.rt`:** `rattle/library/core/src/ptr/volatile.rt` and
+  `rattle/library/core/src/slice/wiping.rt`. They are modules of `core`, which every bootstrap reads first.
+  `./bootstrap.sh build/rattle` starts from an older compiler, which may know only `.rt` and `.rs`. So no crate
+  of the first stage may have a `.wdo` file while such a compiler could start a bootstrap.
+- **GitHub shows `.wdo` as Rust,** by `.gitattributes`, since it doesn't know the language. Nothing registers the
+  ending anywhere else.
+
+These are still named `rattle`, and renaming them is a later step for the owner to decide: the compiler's
+command, its crates and generated names such as `RattleGenerated`, the Bazel module and its rules, the folders,
+the environment variables such as `RATTLE_HOME`, the container images, and this repository's URL.
 
 ## Containers (`wardeo/container/`)
 
@@ -19,7 +45,7 @@ It adds three things:
 |---|---|
 | `base` | Build tools only: rustup with antt's pinned nightly and the musl target, Bazelisk checked by SHA-256, and a non-root user (uid 65532). The dev container uses this target. |
 | `bootstrap` | `base` plus a full `./bootstrap.sh`. This takes 4–6 hours on 12 cores with 32 GiB. Its last two stages must match byte for byte. |
-| `toolchain` | The source tree and the compiler at `/opt/rattle`, with Bazel's downloads already fetched into the image. Rattle programs then build with `--network=none`. |
+| `toolchain` | The source tree and the compiler at `/opt/rattle`, with Bazel's downloads already fetched into the image. Programs then build with `--network=none`. |
 
 ```sh
 # Build once (slow), then use anywhere
@@ -67,26 +93,27 @@ that could not run, fails the run (NOT-RUN is never a pass).
 
 An exception goes in `allow.tsv` and needs a written reason.
 
-**How far these checks reach:** LOLDrivers covers Windows drivers, while Rattle targets x86-64 Linux. Here the
-LOLDrivers rules guard against something smuggled into the tree or a build, not against Rattle programs
-themselves. LOLRMM's domains and program names apply to any platform.
+**How far these checks reach:** LOLDrivers covers Windows drivers, while the Wardeo language targets x86-64 Linux.
+Here the LOLDrivers rules guard against something smuggled into the tree or a build, not against programs in the
+language. LOLRMM's domains and program names apply to any platform.
 
 ## Gaps found, and what we are doing
 
-In December 2026 we had Rattle-fluent models translate real Rust crates into Rattle. Most of what they reported
+In December 2026 we had models that know the language translate real Rust crates into it. Most of what they reported
 as missing turned out to be undocumented, not absent. [`API.md`](API.md) is a generated listing of every public
 library item and built-in macro, made by `tools/api_listing.py`, to close that gap.
+It has to be generated again: it lacks the volatile functions and the identity crates.
 
 The real gaps in the language and compiler:
 
 | Gap | Effect | Plan |
 |---|---|---|
 | No volatile memory access (`write_volatile`) | A secret-wiping routine can be optimised away | `ptr::write_volatile` is written, with a proof and tests, and is NOT RUN: nothing has compiled it yet. It is a store and then a `black_box` of the pointer, which every backend already treats as a barrier, so it needs no new intrinsic. `slice::wipe` clears a whole slice behind one barrier. `ptr::read_volatile` reads past the same barrier. Neither is for a device's memory |
-| `crate_features` applies to `.rs` files only | Features have to collapse to `cfg(test)` | Written for `.rt` files too, and NOT RUN. A false feature can't leave out a contract, a macro or a `mod name;` there |
+| `crate_features` applies to `.rs` files only | Features have to collapse to `cfg(test)` | Written for `.rt` and `.wdo` files too, and NOT RUN. A false feature can't leave out a contract, a macro or a `mod name;` there |
 | No doctests and no compile-fail tests | API tripwire tests cannot be ported | Written, and NOT RUN: `rattle_compile_fail_test` and `rattle_doc_test`. Neither can test that a proof fails |
 | `include_str!` only reads inside the crate's folder | Shared files at the repository root cannot be included | Written, and NOT RUN: `included_files` names the exact files that a crate may include from outside |
 | No outside crates (tokio, rustls, serde and the rest) | Most real Rust services cannot be ported | Design question, not yet decided |
-| No way to name who is on a connection, or who made an output | Each program invents its own, and can't tell a checked name from a claimed one | Written, and NOT RUN: [`rattle/library/identity`](../rattle/library/identity/README.md) and `identity_net`. A verifier has to run before a stream counts as identified. It checks no signature, since Rattle has none, and nothing in the build writes the record yet |
+| No way to name who is on a connection, or who made an output | Each program invents its own, and can't tell a checked name from a claimed one | Written, and NOT RUN: [`rattle/library/identity`](../rattle/library/identity/README.md) and `identity_net`. A verifier has to run before a stream counts as identified. It checks no signature, since the language has none, and nothing in the build writes the record yet |
 
-Any change to this fork touches what Rattle's proofs rely on. Each one ships with its own tests and a
+Any change to this fork touches what the language's proofs rely on. Each one ships with its own tests and a
 `malcontent diff` against upstream, and nothing here is offered back upstream without review.

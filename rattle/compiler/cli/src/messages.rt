@@ -23,13 +23,13 @@ pub fn load_error(path: &str, error: &LoadError) -> String {
         LoadError::RepeatedId => format!(
             "the module in {path} is declared twice, or its path has the same hash as another's"
         ),
-        LoadError::TwoFiles =>
-            format!("the module in {path} has a second file, which ends in `.rs`; remove one"),
+        LoadError::TwoFiles(other) =>
+            format!("the module in {path} has a second file, {other}; remove one"),
         LoadError::PathOutside => format!(
             "a `#[path]` in {path} isn't a plain string, or leaves the folder of the crate's root"
         ),
         LoadError::PathToContracts =>
-            format!("a `#[path]` can't lead to a `.rt` file, such as {path}"),
+            format!("a `#[path]` can't lead to a `.rt` or `.wdo` file, such as {path}"),
         LoadError::CyclicPath => format!("a `#[path]` leads to {path} from inside it"),
         LoadError::TooManyFiles => format!(
             "the crate has more than {} modules with files, at {path}",

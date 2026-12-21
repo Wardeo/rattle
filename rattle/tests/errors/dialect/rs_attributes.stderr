@@ -4,13 +4,13 @@ error: a `.rs` file's name already picks its dialect
 6 | #![dialect(Rust)]
   |    ^^^^^^^
 
-error: a `.rs` file can't have a contract or ghost code; rename it to `.rt` and add `#![dialect(Rust)]`
+error: a `.rs` file can't have a contract or ghost code; rename it to `.rt` or `.wdo` and add `#![dialect(Rust)]`
  --> rs_attributes.rs:7:4
   |
 7 | #![never_panics]
   |    ^^^^^^^^^^^^
 
-error: a `.rs` file can't have a contract or ghost code; rename it to `.rt` and add `#![dialect(Rust)]`
+error: a `.rs` file can't have a contract or ghost code; rename it to `.rt` or `.wdo` and add `#![dialect(Rust)]`
  --> rs_attributes.rs:9:3
   |
 9 | #[total]

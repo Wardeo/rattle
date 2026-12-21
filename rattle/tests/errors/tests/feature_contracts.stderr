@@ -1,23 +1,23 @@
 error: outside a `.rs` file, a feature can't leave out a contract, a macro or a `mod name;`
- --> feature_contracts.rt:4:1
+ --> feature_contracts.wdo:4:1
   |
 4 | #[cfg(feature = "loud")]
   | ^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: outside a `.rs` file, a feature can't leave out a contract, a macro or a `mod name;`
-  --> feature_contracts.rt:18:1
+  --> feature_contracts.wdo:18:1
    |
 18 | #[cfg(feature = "loud")]
    | ^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: outside a `.rs` file, a feature can't leave out a contract, a macro or a `mod name;`
-  --> feature_contracts.rt:21:1
+  --> feature_contracts.wdo:21:1
    |
 21 | #[cfg(feature = "loud")]
    | ^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: outside a `.rs` file, a feature can't leave out a contract, a macro or a `mod name;`
-  --> feature_contracts.rt:26:1
+  --> feature_contracts.wdo:26:1
    |
 26 | #[cfg(feature = "loud")]
    | ^^^^^^^^^^^^^^^^^^^^^^^^

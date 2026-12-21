@@ -66,7 +66,9 @@ fn main() {
         ("volatile", volatile::RULES.as_slice()),
     ];
     for (sample, rules) in samples {
-        let source = std::fs::read_to_string(&format!("samples/{sample}.rt")).expect("it is there");
+        let ending = if sample == "volatile" { "wdo" } else { "rt" };
+        let source =
+            std::fs::read_to_string(&format!("samples/{sample}.{ending}")).expect("it is there");
         recorder.compiled.clear();
         builder.each_function(&source, &mut recorder);
         for rule in rules {

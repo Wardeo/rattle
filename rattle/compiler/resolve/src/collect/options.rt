@@ -96,6 +96,7 @@ impl Dialect {
 /// How a source file's name ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extension {
+    /// `.rt` or `.wdo`, which mean the same.
     Rt,
     /// It picks `dialect(Rust)`, for that file alone.
     Rs,

@@ -5,14 +5,14 @@ load("//tests:defs.bzl", "errors_test")
 
 [
     errors_test(
-        name = src.removesuffix(".rt") + "_test",
+        name = src.rpartition(".")[0] + "_test",
         size = "small",
         src = src,
-        expected = src.removesuffix(".rt") + ".stderr",
+        expected = src.rpartition(".")[0] + ".stderr",
         deps = [
             "//library/core",
             "//tests/language/ring/a",
         ],
     )
-    for src in glob(["*.rt"])
+    for src in glob(["*.rt"]) + glob(["*.wdo"], allow_empty = True)
 ]

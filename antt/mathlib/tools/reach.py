@@ -72,7 +72,7 @@ def main(out, *folders):
         f
         for d in folders
         for f in Path(d).rglob("*")
-        if f.suffix in (".antt", ".rt") and f.is_file()
+        if f.suffix in (".antt", ".rt", ".wdo") and f.is_file()
     ]
     kept = {SRC / "Lib.antt"}
     while todo:
@@ -86,7 +86,7 @@ def main(out, *folders):
             kept |= new
     if len(kept) == 1:
         sys.exit(
-            "reach.py: no .antt or .rt file in those folders imports mathlib, so nothing was changed"
+            "reach.py: no .antt, .rt or .wdo file in those folders imports mathlib, so nothing was changed"
         )
     if not out.is_symlink() and any(
         not (SRC / f.relative_to(out)).exists() for f in out.rglob("*")

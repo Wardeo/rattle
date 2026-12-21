@@ -1,10 +1,11 @@
-# Wardeo fork of Rattle: container build.
+# The Wardeo language: container build. It is Wardeo's fork of Anthropic's Rattle, not affiliated with or
+# endorsed by Anthropic.
 #
 # Targets:
 #   base       build tools only (rustup, bazelisk, the musl target, a non-root user)
 #   bootstrap  base + ./bootstrap.sh run once (4-6 h on 12+ cores, 32 GiB)
 #   toolchain  the source tree and the bootstrapped compiler at /opt/rattle, Bazel's
-#              downloads pre-fetched, so a container can build Rattle programs with
+#              downloads pre-fetched, so a container can build programs with
 #              no network at all (--network=none works)
 #
 #   docker build -f wardeo/container/Containerfile --target toolchain -t wardeo/rattle:dev .
@@ -80,5 +81,5 @@ WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/rattle-entry"]
 CMD ["--help"]
 LABEL org.opencontainers.image.source="https://github.com/Wardeo/rattle" \
-      org.opencontainers.image.description="Rattle compiler toolchain (Wardeo fork), offline-capable" \
+      org.opencontainers.image.description="Compiler toolchain for the Wardeo language, offline-capable. Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic." \
       org.opencontainers.image.licenses="Apache-2.0"

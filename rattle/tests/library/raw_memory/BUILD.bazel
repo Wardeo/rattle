@@ -128,11 +128,11 @@ program_test(
 
 program_test(
     name = "volatile",
-    srcs = ["volatile.rt"],
+    srcs = ["volatile.wdo"],
     optimize_too = True,
     output = "volatile.stdout",
     # It follows raw pointers, and has no proofs.
     proved = False,
-    root = "volatile.rt",
+    root = "volatile.wdo",
     deps = ["//library/std"],
 )

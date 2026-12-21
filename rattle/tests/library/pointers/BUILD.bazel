@@ -20,7 +20,7 @@ load("//tests:defs.bzl", "program_test")
             "*.rt",
         ],
         exclude = ["raw_owners.rs"],
-    )
+    ) + glob(["*.wdo"], allow_empty = True)
 ]
 
 program_test(

@@ -82,6 +82,33 @@ step build app --unproved --include-file app/./outside/..//shared.txt "${outside
 [[ -x app.build ]]
 rm app.build
 
+# A `.rt` file and a `.wdo` one mean the same, so a crate may mix them, but no module may have both.
+mkdir -p mixed/part
+echo 'mod part; fn main() -> u8 { part::get() }' > mixed/main.wdo
+echo 'pub fn get() -> u8 { 7 }' > mixed/part.rt
+mixed=("core=$core" app=mixed/main.wdo,core)
+for second in part.wdo part.rs part/mod.rs; do
+    cp mixed/part.rt mixed/$second
+    refuses "the module in mixed/part.rt has a second file, mixed/$second; remove one" build --unproved "${mixed[@]}"
+    rm mixed/$second
+done
+for second in main.rt main.rs; do
+    cp mixed/main.wdo mixed/$second
+    refuses "the module in mixed/main.wdo has a second file, mixed/$second; remove one" build --unproved "${mixed[@]}"
+    rm mixed/$second
+done
+step build app --unproved "${mixed[@]}"
+status=0
+./app.build || status=$?
+[[ $status = 7 ]]
+rm app.build
+
+mv mixed/main.wdo mixed/main.rt
+mv mixed/part.rt mixed/part.wdo
+step build app --unproved "core=$core" app=mixed/main.rt,core
+[[ -x app.build ]]
+rm app.build
+
 # Before 2024 the guard outlasts the variable that it borrows.
 cat > late.rs << 'END'
 struct Guard<'a>(&'a u8);

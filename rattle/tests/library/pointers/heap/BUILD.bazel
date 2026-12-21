@@ -14,13 +14,13 @@ _LIMITS = {
 # take it too many steps.
 [
     program_test(
-        name = src.removesuffix(".rt"),
+        name = src.rpartition(".")[0],
         srcs = [src],
         interpret = False,
-        output = src.removesuffix(".rt") + ".stdout",
+        output = src.rpartition(".")[0] + ".stdout",
         root = src,
-        ulimits = ["-s 8192"] + _LIMITS.get(src.removesuffix(".rt"), []),
+        ulimits = ["-s 8192"] + _LIMITS.get(src.rpartition(".")[0], []),
         deps = ["//library/std"],
     )
-    for src in glob(["*.rt"])
+    for src in glob(["*.rt"]) + glob(["*.wdo"], allow_empty = True)
 ]

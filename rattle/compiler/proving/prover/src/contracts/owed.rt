@@ -38,7 +38,7 @@ const IN_IMPLS: &str = "impls.";
 const IN_SPECS: &str = "specs.";
 
 const RENAMING: &str =
-    ". If a method's proof needs a contract on a helper or a closure, rename a .rs file to .rt";
+    ". If a method's proof needs a contract on a helper or a closure, rename a .rs file to .rt or .wdo";
 
 /// A file's path in the library, if it is `Impls.antt` or below it.
 #[never_panics]
