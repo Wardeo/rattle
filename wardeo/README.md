@@ -55,16 +55,27 @@ wardeo/security/scan.sh --baseline /path/to/upstream/build/rattle
 | Check | Source | What it catches |
 |---|---|---|
 | intel | MagicSword [LOLDrivers](https://github.com/magicsword-io/LOLDrivers) YARA rules (344 for malicious drivers, 1,999 for vulnerable ones) and [LOLRMM](https://github.com/magicsword-io/LOLRMM) (358 remote-management tools) | A known-bad or known-vulnerable driver anywhere in the tree, such as a vendored blob or a build output. Remote-management tool domains or program names in sources, Bazel files or built binaries, for example a program that phones home to an RMM relay. |
-| malware | Chainguard [malcontent](https://github.com/chainguard-dev/malcontent) `scan` | Malware-like capabilities in `third_party/` and in the built compiler |
-| diff | malcontent `diff --file-risk-increase` | Any risk that is new in our compiler compared with upstream's. This is the check that catches a supply-chain change in a fork. |
+| malware | Chainguard [malcontent](https://github.com/chainguard-dev/malcontent) `scan` | Malware-like capabilities in `third_party/` and in the built compiler. Any file of HIGH or CRITICAL risk fails. |
+| diff | malcontent `diff` | A rise in risk, or a new HIGH or CRITICAL behavior, in our compiler compared with upstream's. This is the check that catches a supply-chain change in a fork. |
 
 Everything is pinned in `wardeo/security/pins.env`: the catalogs by commit **and** SHA-256, and the Chainguard
 images by digest.
 
-Each scan runs offline in its own container. Every finding is printed. A file too large to scan, or a check
-that could not run, fails the run (NOT-RUN is never a pass).
+Each scan runs offline in its own container, and `scan.sh` exits 0 only when every check says PASS. malcontent's
+JSON report is judged (by `malcontent_verdict.py`, which needs `python3` on the host), not its exit status. A
+check that could not run, found its target or the built compiler missing, looked at no file or gave output that
+cannot be read is NOT-RUN, and NOT-RUN is never a pass. A file the intel scan cannot read, or a symlink to
+content it did not cover, fails the run.
 
-An exception goes in `allow.tsv` and needs a written reason.
+Every finding is printed. MEDIUM intel findings show as REVIEW, which is not a pass. An intel exception goes in
+`allow.tsv` with a written reason, and stays listed as accepted. There is no exception list for malcontent yet.
+
+The checks have tests that need no container:
+
+```sh
+python3 -m unittest discover -s wardeo/security/tests -v
+bash wardeo/security/tests/test_scan.sh
+```
 
 **How far these checks reach:** LOLDrivers covers Windows drivers, while Rattle targets x86-64 Linux. Here the
 LOLDrivers rules guard against something smuggled into the tree or a build, not against Rattle programs
