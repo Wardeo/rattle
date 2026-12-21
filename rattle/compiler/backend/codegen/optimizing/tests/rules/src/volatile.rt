@@ -6,7 +6,7 @@
 use crate::Rule;
 use crate::code::Code;
 use machine::Width;
-use x64::{Imm, Inst, Long, Op};
+use x64::{Imm, Inst, Long, Op, Rm};
 use x64_asm::Item;
 
 /// What each sample writes.
@@ -108,5 +108,5 @@ fn stored_by(op: Op) -> usize {
 }
 
 fn loads(op: Op) -> bool {
-    matches!(op, Op::Load { .. })
+    matches!(op, Op::Mov { src: Rm::Mem { .. }, .. })
 }
