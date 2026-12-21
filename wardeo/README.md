@@ -1,7 +1,8 @@
 # Wardeo fork of Rattle
 
 This is [Wardeo](https://github.com/Wardeo)'s fork of [anthropics/rattle](https://github.com/anthropics/rattle)
-(Apache-2.0). Everything Wardeo adds lives in this `wardeo/` folder, `.devcontainer/` and `.dockerignore`, so
+(Apache-2.0). What Wardeo adds lives in this `wardeo/` folder, `.devcontainer/` and `.dockerignore`, apart from
+the fixes and libraries under [Gaps](#gaps-found-and-what-we-are-doing), which have to sit in `rattle/`. So
 the upstream tree stays easy to rebase onto. The fork tracks upstream `main` (forked at `3237c149`, "Initial
 release").
 
@@ -85,6 +86,7 @@ The real gaps in the language and compiler:
 | No doctests and no compile-fail tests | API tripwire tests cannot be ported | Written, and NOT RUN: `rattle_compile_fail_test` and `rattle_doc_test`. Neither can test that a proof fails |
 | `include_str!` only reads inside the crate's folder | Shared files at the repository root cannot be included | Written, and NOT RUN: `included_files` names the exact files that a crate may include from outside |
 | No outside crates (tokio, rustls, serde and the rest) | Most real Rust services cannot be ported | Design question, not yet decided |
+| No way to name who is on a connection, or who made an output | Each program invents its own, and can't tell a checked name from a claimed one | Written, and NOT RUN: [`rattle/library/identity`](../rattle/library/identity/README.md) and `identity_net`. A verifier has to run before a stream counts as identified. It checks no signature, since Rattle has none, and nothing in the build writes the record yet |
 
 Any change to this fork touches what Rattle's proofs rely on. Each one ships with its own tests and a
 `malcontent diff` against upstream, and nothing here is offered back upstream without review.

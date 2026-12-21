@@ -1,0 +1,16 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Code that takes an identified stream can't be handed a bare one.
+
+use identity_net::Identified;
+use std::net::TcpStream;
+
+// Dropping a socket takes an unconfined function, so the type is the only thing wrong here.
+#[unconfined]
+fn serve(_peer: Identified) {}
+
+#[unconfined]
+pub fn hand_over(stream: TcpStream) {
+    serve(stream)
+}

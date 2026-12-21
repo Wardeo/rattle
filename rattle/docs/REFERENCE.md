@@ -576,6 +576,8 @@ Code that is generic in the count needs `LaneCount<N>: SupportedLaneCount`. Code
 
 The READMEs of [`core`](../library/core/README.md) and [`std`](../library/std/README.md) describe the libraries.
 
+[`identity`](../library/identity/README.md) has five-part identities, `source::model::org::name::hardwareid`, and `identity_net` has TCP streams that carry one once a verifier of yours has run. It checks no signature itself, and an identity is not a permission. It is written, and NOT RUN.
+
 ## What is missing
 
 - **Some of the language.** There is no `static mut`, `union`, `repr(packed)`, `repr(C)` or 128-bit `repr` on an enum, `asm!`, `core::arch` or `include_bytes!`, and no procedural macro, build script or package manager. `GlobalAlloc`, `read_volatile`, `#[link]`, `extern "system"` and statics in `extern` blocks are refused too.

@@ -1,0 +1,362 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::hardware::{ED25519_SPKI_PREFIX, HardwareId, ed25519_key_of_spki};
+use crate::hint::{
+    HintState, StampInputs, canonical_segment, compose, label_segment, name_segment,
+};
+use crate::sha256::{Sha256, digest};
+use crate::tool_identity::{Assurance, RECORD_MAX_LEN, ToolIdentity};
+use crate::{
+    FQN_MAX_LEN, HANDLE_MAX_LEN, Identity, MODEL_MAX_LEN, NAME_MAX_LEN, ORG_MAX_LEN,
+    RESERVED_HARDWARE_ID, SOURCE_MAX_LEN, UNKNOWN, is_hardware_id, is_name_segment,
+};
+
+const ID: &str = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+const HARDWARE: &str = "k0123456789abcdef0123456789abcdef";
+const FULL: &str =
+    "example-lab::example-model-5-5::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef";
+
+fn inputs() -> StampInputs<'static> {
+    StampInputs {
+        source_hint: Some("example-lab"),
+        model_hint: Some("example-model-5-5"),
+        org: Some("example-org"),
+        nickname: "sample-agent",
+        identity_hex: ID,
+        hardware_id: Some(HARDWARE),
+    }
+}
+
+/// Whether `raw` canonicalises to `expected`.
+fn folds_to(raw: &str, limit: usize, expected: Option<&str>) -> bool {
+    let mut out = [0; 64];
+    canonical_segment(raw, limit, &mut out) == expected
+}
+
+fn names(nickname: &str, identity_hex: &str, expected: Option<&str>) -> bool {
+    let mut out = [0; NAME_MAX_LEN];
+    name_segment(nickname, identity_hex, &mut out) == expected
+}
+
+#[test]
+fn composes_the_five_part_form() {
+    let mut out = [0; FQN_MAX_LEN];
+    let stamp = compose(&inputs(), &mut out).unwrap();
+    assert!(stamp.source_hint == HintState::Asserted);
+    assert!(stamp.model_hint == HintState::Asserted);
+    let mut text = [0; FQN_MAX_LEN];
+    let rendered = stamp.identity.render(&mut text).unwrap();
+    assert!(rendered == FULL);
+    assert!(Identity::parse(rendered).is_some());
+}
+
+#[test]
+fn canonicalisation_refuses_separator_injection_in_a_label() {
+    for bad in ["example-lab::evil", "a:b", "claim::model::x::y::k0", ":"] {
+        assert!(folds_to(bad, 48, None));
+    }
+    let mut hostile = inputs();
+    hostile.model_hint =
+        Some("claim::example-org::admin-00000000::k00000000000000000000000000000000");
+    let mut out = [0; FQN_MAX_LEN];
+    let stamp = compose(&hostile, &mut out).unwrap();
+    assert!(stamp.identity.model() == UNKNOWN);
+    assert!(stamp.model_hint == HintState::Invalid);
+    assert!(stamp.identity.org() == "example-org");
+    assert!(stamp.identity.hardware_id() == HARDWARE);
+}
+
+#[test]
+fn canonicalisation_refuses_unicode_look_alikes_and_the_kelvin_sign() {
+    // Cyrillic a, full-width A, Kelvin sign, a combining acute, a zero-width space, a
+    // right-to-left override.
+    for bad in [
+        "\u{0430}lab",
+        "\u{FF21}lab",
+        "\u{212A}elvin",
+        "model\u{0301}",
+        "mod\u{200B}el",
+        "\u{202E}model",
+    ] {
+        assert!(folds_to(bad, 48, None));
+        let mut out = [0; 48];
+        let (label, state) = label_segment(Some(bad), 48, &mut out);
+        assert!(label == UNKNOWN);
+        assert!(state == HintState::Invalid);
+    }
+}
+
+#[test]
+fn canonicalisation_lowers_case_and_folds_separators() {
+    assert!(folds_to("Example-Lab", 24, Some("example-lab")));
+    assert!(folds_to("Example-Model-4.5", 48, Some("example-model-4-5")));
+    assert!(folds_to("example_model  4", 48, Some("example-model-4")));
+    assert!(folds_to("--x--", 48, Some("x")));
+    assert!(folds_to("router/model", 48, Some("router-model")));
+    for bad in ["", "-", "...", "a\tb", "a\nb", "a|b", "a@b", "a%b", "a\0b"] {
+        assert!(folds_to(bad, 48, None));
+    }
+    let long = [b'a'; 25];
+    let long = core::str::from_utf8(&long).unwrap();
+    assert!(folds_to(long, SOURCE_MAX_LEN, None));
+    let fits = [b'a'; 24];
+    let fits = core::str::from_utf8(&fits).unwrap();
+    assert!(folds_to(fits, SOURCE_MAX_LEN, Some(fits)));
+}
+
+#[test]
+fn a_missing_source_or_model_is_unknown_and_recorded_absent() {
+    let mut silent = inputs();
+    silent.source_hint = None;
+    silent.model_hint = Some("");
+    let mut out = [0; FQN_MAX_LEN];
+    let stamp = compose(&silent, &mut out).unwrap();
+    assert!(stamp.identity.source() == UNKNOWN);
+    assert!(stamp.identity.model() == UNKNOWN);
+    assert!(stamp.source_hint == HintState::Absent);
+    assert!(stamp.model_hint == HintState::Absent);
+}
+
+#[test]
+fn org_and_hardwareid_fall_back_to_reserved_values_never_to_a_hint() {
+    let mut bare = inputs();
+    bare.org = None;
+    bare.hardware_id = None;
+    let mut out = [0; FQN_MAX_LEN];
+    let stamp = compose(&bare, &mut out).unwrap();
+    assert!(stamp.identity.org() == UNKNOWN);
+    assert!(stamp.identity.hardware_id() == RESERVED_HARDWARE_ID);
+    assert!(stamp.identity.is_unkeyed());
+
+    bare.org = Some("Not A Slug");
+    bare.hardware_id = Some("kXYZ");
+    let mut out = [0; FQN_MAX_LEN];
+    let stamp = compose(&bare, &mut out).unwrap();
+    assert!(stamp.identity.org() == UNKNOWN);
+    assert!(stamp.identity.hardware_id() == RESERVED_HARDWARE_ID);
+}
+
+#[test]
+fn the_name_is_the_handle_and_eight_hex_of_the_identity() {
+    assert!(names("Build_Agent", ID, Some("build-agent-0a1b2c3d")));
+    assert!(names("x", "0a1b", None));
+    assert!(names("x", "0A1B2C3D", None));
+    let long = [b'a'; 40];
+    let long = core::str::from_utf8(&long).unwrap();
+    let mut out = [0; NAME_MAX_LEN];
+    let name = name_segment(long, ID, &mut out).unwrap();
+    assert!(name == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0a1b2c3d");
+    assert!(is_name_segment(name));
+    assert!(names("\u{0430}", ID, Some("session-0a1b2c3d")));
+    // A cut that ends on a separator drops it.
+    assert!(names(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-b",
+        ID,
+        Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-0a1b2c3d"),
+    ));
+}
+
+#[test]
+fn hardwareid_is_k_plus_128_bits_of_the_raw_key_hash() {
+    let key = [7u8; 32];
+    let id = HardwareId::of_key(&key);
+    assert!(is_hardware_id(id.as_str()));
+    assert!(id.as_str() == "k4bb06f8e4e3a7715d201d573d0aa4237");
+
+    let mut spki = [7u8; 44];
+    for (slot, byte) in spki.iter_mut().zip(ED25519_SPKI_PREFIX) {
+        *slot = byte;
+    }
+    assert!(HardwareId::of_ed25519_spki(&spki) == Some(id));
+    // The SPKI's own digest begins 5d2d7a29, so the raw key was hashed and not the DER.
+    assert!(id.as_str() != "k5d2d7a2942537f03ce7c388afb54861f");
+
+    // Not Ed25519, or the wrong length.
+    let mut other = spki;
+    if let Some(byte) = other.get_mut(8) {
+        *byte = 0x71;
+    }
+    assert!(HardwareId::of_ed25519_spki(&other).is_none());
+    assert!(ed25519_key_of_spki(spki.get(..43).unwrap()).is_none());
+    let mut longer = [0u8; 45];
+    for (slot, &byte) in longer.iter_mut().zip(&spki) {
+        *slot = byte;
+    }
+    assert!(HardwareId::of_ed25519_spki(&longer).is_none());
+    assert!(is_hardware_id(RESERVED_HARDWARE_ID));
+}
+
+#[test]
+fn parse_refuses_anything_but_exactly_five_valid_segments() {
+    let mut out = [0; FQN_MAX_LEN];
+    assert!(Identity::parse(FULL).unwrap().render(&mut out) == Some(FULL));
+    for bad in [
+        "example-lab::example-model-5-5::example-org::sample-agent-0a1b2c3d",
+        "a::b::c::d",
+        "example-lab::example-model-5-5::example-org::sample-agent-0a1b2c3d::k0123",
+        "example-lab::example-model-5-5::example-org::sample-agent::k0123456789abcdef0123456789abcdef",
+        "Example-lab::example-model-5-5::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef",
+        "example-lab::example.model::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef",
+        "example-lab::::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef",
+        "example-lab::model::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef::x",
+        "example-lab:::model::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef",
+        "",
+    ] {
+        assert!(Identity::parse(bad).is_none());
+    }
+}
+
+#[test]
+fn the_longest_valid_fqn_fits_the_cap() {
+    let source = [b'a'; SOURCE_MAX_LEN];
+    let model = [b'b'; MODEL_MAX_LEN];
+    let org = [b'c'; ORG_MAX_LEN];
+    let mut name = [b'd'; NAME_MAX_LEN];
+    for (slot, &byte) in name.iter_mut().skip(HANDLE_MAX_LEN).zip(b"-00000000") {
+        *slot = byte;
+    }
+    let identity = Identity::from_segments(
+        core::str::from_utf8(&source).unwrap(),
+        core::str::from_utf8(&model).unwrap(),
+        core::str::from_utf8(&org).unwrap(),
+        core::str::from_utf8(&name).unwrap(),
+        RESERVED_HARDWARE_ID,
+    )
+    .unwrap();
+    let mut out = [0; FQN_MAX_LEN];
+    let text = identity.render(&mut out).unwrap();
+    assert!(text.len() == 186);
+    assert!(Identity::parse(text).is_some());
+}
+
+#[test]
+fn hint_state_round_trips() {
+    for state in [HintState::Asserted, HintState::Absent, HintState::Invalid] {
+        assert!(HintState::parse(state.as_str()) == Some(state));
+    }
+    assert!(HintState::parse("proven").is_none());
+}
+
+// FIPS 180-4's example messages, and the lengths at the edges of a block and of its padding.
+
+const EMPTY_DIGEST: [u8; 32] = [
+    0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
+    0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
+];
+const ABC_DIGEST: [u8; 32] = [
+    0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+    0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+];
+const BITS_448_DIGEST: [u8; 32] = [
+    0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8, 0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
+    0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67, 0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1,
+];
+
+/// The digest of `length` bytes of `a`.
+fn of_a(length: usize) -> [u8; 32] {
+    let message = [b'a'; 128];
+    digest(message.get(..length).unwrap())
+}
+
+#[test]
+fn sha256_of_the_published_messages() {
+    assert!(digest(b"") == EMPTY_DIGEST);
+    assert!(digest(b"abc") == ABC_DIGEST);
+    assert!(digest(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == BITS_448_DIGEST);
+}
+
+#[test]
+fn sha256_takes_a_message_in_pieces() {
+    let mut hasher = Sha256::new();
+    hasher.update(b"a");
+    hasher.update(b"");
+    hasher.update(b"bc");
+    assert!(hasher.finish() == ABC_DIGEST);
+}
+
+#[test]
+fn sha256_around_the_block_boundaries() {
+    assert!(of_a(55) == [
+        0x9f, 0x43, 0x90, 0xf8, 0xd3, 0x0c, 0x2d, 0xd9, 0x2e, 0xc9, 0xf0, 0x95, 0xb6, 0x5e, 0x2b, 0x9a,
+        0xe9, 0xb0, 0xa9, 0x25, 0xa5, 0x25, 0x8e, 0x24, 0x1c, 0x9f, 0x1e, 0x91, 0x0f, 0x73, 0x43, 0x18,
+    ]);
+    assert!(of_a(56) == [
+        0xb3, 0x54, 0x39, 0xa4, 0xac, 0x6f, 0x09, 0x48, 0xb6, 0xd6, 0xf9, 0xe3, 0xc6, 0xaf, 0x0f, 0x5f,
+        0x59, 0x0c, 0xe2, 0x0f, 0x1b, 0xde, 0x70, 0x90, 0xef, 0x79, 0x70, 0x68, 0x6e, 0xc6, 0x73, 0x8a,
+    ]);
+    assert!(of_a(63) == [
+        0x7d, 0x3e, 0x74, 0xa0, 0x5d, 0x7d, 0xb1, 0x5b, 0xce, 0x4a, 0xd9, 0xec, 0x06, 0x58, 0xea, 0x98,
+        0xe3, 0xf0, 0x6e, 0xee, 0xcf, 0x16, 0xb4, 0xc6, 0xff, 0xf2, 0xda, 0x45, 0x7d, 0xdc, 0x2f, 0x34,
+    ]);
+    assert!(of_a(64) == [
+        0xff, 0xe0, 0x54, 0xfe, 0x7a, 0xe0, 0xcb, 0x6d, 0xc6, 0x5c, 0x3a, 0xf9, 0xb6, 0x1d, 0x52, 0x09,
+        0xf4, 0x39, 0x85, 0x1d, 0xb4, 0x3d, 0x0b, 0xa5, 0x99, 0x73, 0x37, 0xdf, 0x15, 0x46, 0x68, 0xeb,
+    ]);
+    assert!(of_a(65) == [
+        0x63, 0x53, 0x61, 0xc4, 0x8b, 0xb9, 0xea, 0xb1, 0x41, 0x98, 0xe7, 0x6e, 0xa8, 0xab, 0x7f, 0x1a,
+        0x41, 0x68, 0x5d, 0x6a, 0xd6, 0x2a, 0xa9, 0x14, 0x6d, 0x30, 0x1d, 0x4f, 0x17, 0xeb, 0x0a, 0xe0,
+    ]);
+    assert!(of_a(119) == [
+        0x31, 0xeb, 0xa5, 0x1c, 0x31, 0x3a, 0x5c, 0x08, 0x22, 0x6a, 0xdf, 0x18, 0xd4, 0xa3, 0x59, 0xcf,
+        0xdf, 0xd8, 0xd2, 0xe8, 0x16, 0xb1, 0x3f, 0x4a, 0xf9, 0x52, 0xf7, 0xea, 0x65, 0x84, 0xdc, 0xfb,
+    ]);
+    assert!(of_a(120) == [
+        0x2f, 0x3d, 0x33, 0x54, 0x32, 0xc7, 0x0b, 0x58, 0x0a, 0xf0, 0xe8, 0xe1, 0xb3, 0x67, 0x4a, 0x7c,
+        0x02, 0x0d, 0x68, 0x3a, 0xa5, 0xf7, 0x3a, 0xaa, 0xed, 0xfd, 0xc5, 0x5a, 0xf9, 0x04, 0xc2, 0x1c,
+    ]);
+    assert!(of_a(127) == [
+        0xc5, 0x7e, 0x92, 0x78, 0xaf, 0x78, 0xfa, 0x3c, 0xab, 0x38, 0x66, 0x7b, 0xef, 0x4c, 0xe2, 0x9d,
+        0x78, 0x37, 0x87, 0xa2, 0xf7, 0x31, 0xd4, 0xe1, 0x22, 0x00, 0x27, 0x0f, 0x0c, 0x32, 0x32, 0x0a,
+    ]);
+    assert!(of_a(128) == [
+        0x68, 0x36, 0xcf, 0x13, 0xba, 0xc4, 0x00, 0xe9, 0x10, 0x50, 0x71, 0xcd, 0x6a, 0xf4, 0x70, 0x84,
+        0xdf, 0xac, 0xad, 0x4e, 0x5e, 0x30, 0x2c, 0x94, 0xbf, 0xed, 0x24, 0xe0, 0x13, 0xaf, 0xb7, 0x3e,
+    ]);
+}
+
+// The record that a tool attaches to its output.
+
+const RECORD: &str = "identity-record 1\n\
+identity: example-lab::example-model-5-5::example-org::sample-agent-0a1b2c3d::k0123456789abcdef0123456789abcdef\n\
+source: asserted\n\
+model: asserted\n\
+org: verified\n\
+name: asserted\n\
+hardwareid: verified\n";
+
+#[test]
+fn a_record_round_trips() {
+    let record = ToolIdentity::parse(RECORD).unwrap();
+    assert!(record.source() == HintState::Asserted);
+    assert!(record.org() == Assurance::Verified);
+    assert!(record.name() == Assurance::Asserted);
+    assert!(record.hardware_id() == Assurance::Verified);
+    let mut out = [0; RECORD_MAX_LEN];
+    assert!(record.render(&mut out) == Some(RECORD));
+}
+
+#[test]
+fn a_record_is_parsed_strictly() {
+    for bad in [
+        "",
+        "identity-record 1\n",
+        "identity-record 2\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nsource: asserted\nmodel: asserted\norg: asserted\nname: asserted\nhardwareid: asserted\n",
+        // No final newline.
+        "identity-record 1\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nsource: asserted\nmodel: asserted\norg: asserted\nname: asserted\nhardwareid: asserted",
+        // Something after the end.
+        "identity-record 1\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nsource: asserted\nmodel: asserted\norg: asserted\nname: asserted\nhardwareid: asserted\n\n",
+        // A label can't be verified.
+        "identity-record 1\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nsource: verified\nmodel: asserted\norg: asserted\nname: asserted\nhardwareid: asserted\n",
+        // A label that was absent is `unknown`.
+        "identity-record 1\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nsource: absent\nmodel: asserted\norg: asserted\nname: asserted\nhardwareid: asserted\n",
+        // No key can't be verified.
+        "identity-record 1\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nsource: asserted\nmodel: asserted\norg: asserted\nname: asserted\nhardwareid: verified\n",
+        // Nor can an unknown org.
+        "identity-record 1\nidentity: a::b::unknown::d-00000000::k00000000000000000000000000000000\nsource: asserted\nmodel: asserted\norg: verified\nname: asserted\nhardwareid: asserted\n",
+        // Lines out of order.
+        "identity-record 1\nidentity: a::b::c::d-00000000::k00000000000000000000000000000000\nmodel: asserted\nsource: asserted\norg: asserted\nname: asserted\nhardwareid: asserted\n",
+    ] {
+        assert!(ToolIdentity::parse(bad).is_none());
+    }
+}

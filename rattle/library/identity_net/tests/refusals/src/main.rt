@@ -1,0 +1,190 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each refusal over loopback, and that a refused connection is closed. It exits with 0, or
+//! with the number of the first check that fails.
+
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::time::Duration;
+
+use identity_net::{Claimed, Handshake, Identified, IdentifiedListener, Refusal, Unkeyed, Verifier};
+
+const KEYED: &[u8] =
+    b"example-lab::example-model::example-org::agent-00000000::k0123456789abcdef0123456789abcdef";
+const RESERVED: &[u8] =
+    b"example-lab::example-model::example-org::agent-00000000::k00000000000000000000000000000000";
+
+/// Longer than any identity may be.
+const LONG: [u8; 200] = [b'a'; 200];
+
+/// Refuses everyone.
+#[derive(Drop)]
+struct Never;
+
+impl Verifier for Never {
+    type Error = u8;
+
+    fn verify(&mut self, _peer: &mut Handshake<'_>) -> Result<Claimed, u8> {
+        Err(7)
+    }
+}
+
+/// Takes this to be whoever connects.
+#[derive(Drop)]
+struct Says(&'static [u8]);
+
+impl Verifier for Says {
+    type Error = u8;
+
+    fn verify(&mut self, _peer: &mut Handshake<'_>) -> Result<Claimed, u8> {
+        Ok(Claimed::new(self.0))
+    }
+}
+
+/// Takes the identity that the peer sends, which shows the handshake working and proves
+/// nothing about the peer.
+#[derive(Drop)]
+struct Told;
+
+impl Verifier for Told {
+    type Error = u8;
+
+    #[unconfined]
+    fn verify(&mut self, peer: &mut Handshake<'_>) -> Result<Claimed, u8> {
+        if peer.set_read_timeout(Some(Duration::from_secs(10))).is_err() {
+            return Err(1);
+        }
+        let mut text = [0u8; 90];
+        if peer.read_exact(&mut text).is_err() {
+            return Err(2);
+        }
+        Ok(Claimed::new(&text))
+    }
+}
+
+/// Whether the other end of `client` has closed it, with nothing sent.
+#[unconfined]
+fn is_closed(client: &mut TcpStream) -> bool {
+    if client.set_read_timeout(Some(Duration::from_secs(10))).is_err() {
+        return false;
+    }
+    let mut byte = [0u8; 1];
+    matches!(Read::read(client, &mut byte), Ok(0))
+}
+
+#[unconfined]
+fn refusals(listener: &IdentifiedListener, address: SocketAddr) -> io::Result<u8> {
+    let mut client = TcpStream::connect(address)?;
+    if !matches!(listener.accept(Unkeyed::Allow, &mut Never), Err(Refusal::Verifier(7))) {
+        return Ok(1);
+    }
+    if !is_closed(&mut client) {
+        return Ok(2);
+    }
+
+    // Nothing, four segments, upper case, and text that is too long to be an identity.
+    let malformed: [&'static [u8]; 4] = [
+        b"",
+        b"example-lab::example-model::example-org::agent-00000000",
+        b"Example-lab::example-model::example-org::agent-00000000::k0123456789abcdef0123456789abcdef",
+        &LONG,
+    ];
+    for text in malformed {
+        let mut client = TcpStream::connect(address)?;
+        let outcome = listener.accept(Unkeyed::Allow, &mut Says(text));
+        if !matches!(outcome, Err(Refusal::Malformed)) {
+            return Ok(3);
+        }
+        if !is_closed(&mut client) {
+            return Ok(4);
+        }
+    }
+
+    let mut client = TcpStream::connect(address)?;
+    if !matches!(listener.accept(Unkeyed::Refuse, &mut Says(RESERVED)), Err(Refusal::Unkeyed)) {
+        return Ok(5);
+    }
+    if !is_closed(&mut client) {
+        return Ok(6);
+    }
+    Ok(0)
+}
+
+#[unconfined]
+fn acceptances(listener: &IdentifiedListener, address: SocketAddr) -> io::Result<u8> {
+    let _client = TcpStream::connect(address)?;
+    match listener.accept(Unkeyed::Allow, &mut Says(RESERVED)) {
+        Ok(peer) => {
+            if !peer.identity().is_unkeyed() {
+                return Ok(7);
+            }
+        }
+        Err(_) => return Ok(8),
+    }
+
+    let mut client = TcpStream::connect(address)?;
+    Write::write_all(&mut client, KEYED)?;
+    Write::write_all(&mut client, b"hello")?;
+    match listener.accept(Unkeyed::Refuse, &mut Told) {
+        Ok(mut peer) => {
+            if peer.identity().org() != "example-org" {
+                return Ok(9);
+            }
+            // What follows the handshake is still there to be read.
+            let mut greeting = [0u8; 5];
+            peer.read_exact(&mut greeting)?;
+            if &greeting != b"hello" {
+                return Ok(10);
+            }
+        }
+        Err(_) => return Ok(11),
+    }
+    Ok(0)
+}
+
+/// The side that connects verifies too.
+#[unconfined]
+fn connecting() -> io::Result<u8> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?;
+    if !matches!(
+        Identified::connect(address, Unkeyed::Refuse, &mut Never),
+        Err(Refusal::Verifier(7)),
+    ) {
+        return Ok(12);
+    }
+    if !matches!(
+        Identified::connect(address, Unkeyed::Refuse, &mut Says(RESERVED)),
+        Err(Refusal::Unkeyed),
+    ) {
+        return Ok(13);
+    }
+    if Identified::connect(address, Unkeyed::Refuse, &mut Says(KEYED)).is_err() {
+        return Ok(14);
+    }
+    Ok(0)
+}
+
+#[unconfined]
+fn checks() -> io::Result<u8> {
+    let listener = IdentifiedListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?;
+    let refused = refusals(&listener, address)?;
+    if refused != 0 {
+        return Ok(refused);
+    }
+    let accepted = acceptances(&listener, address)?;
+    if accepted != 0 {
+        return Ok(accepted);
+    }
+    connecting()
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match checks() {
+        Ok(status) => status,
+        Err(_) => 100,
+    }
+}

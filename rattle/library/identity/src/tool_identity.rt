@@ -1,0 +1,180 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! A text record that a build or a coding tool can attach to its output: who it says made
+//! it, and what its writer says it checked.
+//!
+//! ```text
+//! identity-record 1
+//! identity: source::model::org::name::hardwareid
+//! source: asserted | absent | invalid
+//! model: asserted | absent | invalid
+//! org: asserted | verified
+//! name: asserted | verified
+//! hardwareid: asserted | verified
+//! ```
+//!
+//! Exactly these seven lines, in this order, each ended by `\n`, with one space after each
+//! colon. `source` and `model` are labels, so they can't be `verified`.
+//!
+//! The record is not signed. `verified` is its writer's word, and anyone can write one. A
+//! reader may use a record to refuse, and must not grant anything because of it.
+
+use crate::hint::HintState;
+use crate::{FQN_MAX_LEN, Identity, UNKNOWN, concat};
+
+/// The first line.
+pub const HEADER: &str = "identity-record 1";
+
+/// A record is never longer than this.
+pub const RECORD_MAX_LEN: usize = 384;
+
+/// Whether the record's writer says that it checked a segment.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Assurance {
+    /// It was taken on someone's word.
+    Asserted,
+    /// The writer says that it checked it.
+    Verified,
+}
+
+impl Assurance {
+    #[total]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Assurance::Asserted => "asserted",
+            Assurance::Verified => "verified",
+        }
+    }
+
+    #[never_panics]
+    pub fn parse(text: &str) -> Option<Assurance> {
+        if text == "asserted" {
+            Some(Assurance::Asserted)
+        } else if text == "verified" {
+            Some(Assurance::Verified)
+        } else {
+            None
+        }
+    }
+}
+
+/// An identity, and how much of it its writer says it checked. Its fields are private, so
+/// every value agrees with itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ToolIdentity<'a> {
+    identity: Identity<'a>,
+    source: HintState,
+    model: HintState,
+    org: Assurance,
+    name: Assurance,
+    hardware_id: Assurance,
+}
+
+impl<'a> ToolIdentity<'a> {
+    /// Refuses what contradicts itself: a label that wasn't asserted but isn't `unknown`, a
+    /// verified org that is `unknown`, and a verified hardware id that names no key.
+    #[never_panics]
+    pub fn new(
+        identity: Identity<'a>,
+        source: HintState,
+        model: HintState,
+        org: Assurance,
+        name: Assurance,
+        hardware_id: Assurance,
+    ) -> Option<ToolIdentity<'a>> {
+        // Patterns, not `==`, which would call a derived impl that may not be `never_panics`.
+        if !matches!(source, HintState::Asserted) && identity.source() != UNKNOWN {
+            return None;
+        }
+        if !matches!(model, HintState::Asserted) && identity.model() != UNKNOWN {
+            return None;
+        }
+        if matches!(org, Assurance::Verified) && identity.org() == UNKNOWN {
+            return None;
+        }
+        if matches!(hardware_id, Assurance::Verified) && identity.is_unkeyed() {
+            return None;
+        }
+        Some(ToolIdentity { identity, source, model, org, name, hardware_id })
+    }
+
+    #[total]
+    pub fn identity(&self) -> Identity<'a> {
+        self.identity
+    }
+
+    #[total]
+    pub fn source(&self) -> HintState {
+        self.source
+    }
+
+    #[total]
+    pub fn model(&self) -> HintState {
+        self.model
+    }
+
+    #[total]
+    pub fn org(&self) -> Assurance {
+        self.org
+    }
+
+    #[total]
+    pub fn name(&self) -> Assurance {
+        self.name
+    }
+
+    #[total]
+    pub fn hardware_id(&self) -> Assurance {
+        self.hardware_id
+    }
+
+    /// Parses a record. Nothing is repaired, and nothing may come before or after it.
+    #[never_panics]
+    pub fn parse(text: &'a str) -> Option<ToolIdentity<'a>> {
+        if text.len() > RECORD_MAX_LEN {
+            return None;
+        }
+        let mut lines = text.split("\n");
+        if lines.next()? != HEADER {
+            return None;
+        }
+        let identity = Identity::parse(lines.next()?.strip_prefix("identity: ")?)?;
+        let source = HintState::parse(lines.next()?.strip_prefix("source: ")?)?;
+        let model = HintState::parse(lines.next()?.strip_prefix("model: ")?)?;
+        let org = Assurance::parse(lines.next()?.strip_prefix("org: ")?)?;
+        let name = Assurance::parse(lines.next()?.strip_prefix("name: ")?)?;
+        let hardware_id = Assurance::parse(lines.next()?.strip_prefix("hardwareid: ")?)?;
+        // What follows the last `\n` is empty, and is the end.
+        if !lines.next()?.is_empty() || lines.next().is_some() {
+            return None;
+        }
+        ToolIdentity::new(identity, source, model, org, name, hardware_id)
+    }
+
+    /// The record, written into `out`.
+    #[never_panics]
+    pub fn render<'b>(&self, out: &'b mut [u8; RECORD_MAX_LEN]) -> Option<&'b str> {
+        let mut buffer = [0; FQN_MAX_LEN];
+        let identity = self.identity.render(&mut buffer)?;
+        concat(
+            &[
+                HEADER,
+                "\nidentity: ",
+                identity,
+                "\nsource: ",
+                self.source.as_str(),
+                "\nmodel: ",
+                self.model.as_str(),
+                "\norg: ",
+                self.org.as_str(),
+                "\nname: ",
+                self.name.as_str(),
+                "\nhardwareid: ",
+                self.hardware_id.as_str(),
+                "\n",
+            ],
+            out,
+        )
+    }
+}

@@ -1,0 +1,12 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(name = "identity")
+
+rattle_test(
+    name = "identity_test",
+    size = "small",
+    crate = ":identity",
+)

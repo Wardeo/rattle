@@ -1,0 +1,89 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! A hardware id is `k` and the first 128 bits of the SHA-256 of a device's raw Ed25519 public
+//! key, in lower-case hex. It is a key's fingerprint, never a MAC address or a serial number.
+//!
+//! Having an id shows nothing about who holds the private key.
+
+use crate::{HARDWARE_ID_LEN, RESERVED_HARDWARE_ID, sha256};
+
+/// The DER bytes before the key in an Ed25519 SubjectPublicKeyInfo (RFC 8410).
+pub const ED25519_SPKI_PREFIX: [u8; 12] =
+    [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
+
+/// A key's hardware id.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HardwareId {
+    text: [u8; HARDWARE_ID_LEN],
+}
+
+#[never_panics]
+fn hex_digit(nibble: u8) -> u8 {
+    if nibble < 10 {
+        b'0'.wrapping_add(nibble)
+    } else {
+        b'a'.wrapping_add(nibble.wrapping_sub(10))
+    }
+}
+
+impl HardwareId {
+    /// The id of a raw 32-byte Ed25519 public key.
+    #[never_panics]
+    pub fn of_key(key: &[u8; 32]) -> HardwareId {
+        let digest = sha256::digest(key);
+        let mut text = [b'0'; HARDWARE_ID_LEN];
+        {
+            let mut slots = text.iter_mut();
+            if let Some(slot) = slots.next() {
+                *slot = b'k';
+            }
+            // The slots run out after 16 bytes of the digest.
+            for byte in digest {
+                if let Some(slot) = slots.next() {
+                    *slot = hex_digit(byte >> 4);
+                }
+                if let Some(slot) = slots.next() {
+                    *slot = hex_digit(byte & 0x0f);
+                }
+            }
+        }
+        HardwareId { text }
+    }
+
+    /// The id of a key given as its SubjectPublicKeyInfo DER. Ed25519 only.
+    #[never_panics]
+    pub fn of_ed25519_spki(spki: &[u8]) -> Option<HardwareId> {
+        let key = ed25519_key_of_spki(spki)?;
+        Some(HardwareId::of_key(&key))
+    }
+
+    #[never_panics]
+    pub fn as_str(&self) -> &str {
+        // The bytes are ASCII. If that ever failed, the reserved id is the one refused by default.
+        match core::str::from_utf8(&self.text) {
+            Ok(text) => text,
+            Err(_) => RESERVED_HARDWARE_ID,
+        }
+    }
+}
+
+/// The raw key inside an SPKI DER, or `None` unless the DER is exactly an Ed25519 SPKI.
+#[never_panics]
+pub fn ed25519_key_of_spki(spki: &[u8]) -> Option<[u8; 32]> {
+    let mut bytes = spki.iter();
+    for expected in ED25519_SPKI_PREFIX {
+        let &byte = bytes.next()?;
+        if byte != expected {
+            return None;
+        }
+    }
+    let mut key = [0u8; 32];
+    for slot in key.iter_mut() {
+        *slot = *bytes.next()?;
+    }
+    if bytes.next().is_some() {
+        return None;
+    }
+    Some(key)
+}

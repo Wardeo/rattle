@@ -1,0 +1,14 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! An identified stream made without a verifier must not compile.
+
+use identity_net::{Claimed, Identified};
+use std::net::TcpStream;
+
+pub fn forge(stream: TcpStream) -> Identified {
+    let claimed = Claimed::new(
+        b"example-lab::model::example-org::agent-00000000::k0123456789abcdef0123456789abcdef",
+    );
+    Identified { stream, claimed }
+}
