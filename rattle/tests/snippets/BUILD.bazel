@@ -1,0 +1,148 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//bazel:rules.bzl", "rattle_compile_fail_test", "rattle_doc_test", "rattle_library")
+
+rattle_compile_fail_test(
+    name = "stderr_test",
+    expected_stderr = "refused/main.stderr",
+    root = "refused/main.rt",
+    deps = ["//library/std"],
+)
+
+rattle_compile_fail_test(
+    name = "messages_test",
+    expected_errors = [
+        "`u32` doesn't implement `Termination`",
+        "main.rt:4:14",
+    ],
+    root = "refused/main.rt",
+    deps = ["//library/std"],
+)
+
+rattle_compile_fail_test(
+    name = "feature_test",
+    crate_features = ["wrong"],
+    expected_errors = ["doesn't implement `Termination`"],
+    root = "refused/feature.rs",
+    deps = ["//library/std"],
+)
+
+rattle_library(
+    name = "documented",
+    proved = False,
+)
+
+rattle_doc_test(
+    name = "documented_test",
+    crate = ":documented",
+    deps = ["//library/std"],
+)
+
+rattle_doc_test(
+    name = "allowed_test",
+    allow_no_tests = True,
+    crate = ":documented",
+    srcs = ["cases/none.rs"],
+)
+
+# The tests below are manual, since they fail. refused_test runs them.
+
+rattle_compile_fail_test(
+    name = "compiles_fails",
+    expected_errors = ["error"],
+    root = "refused/fine.rt",
+    tags = ["manual"],
+)
+
+rattle_compile_fail_test(
+    name = "wrong_message_fails",
+    expected_errors = ["no such message"],
+    root = "refused/main.rt",
+    deps = ["//library/std"],
+    tags = ["manual"],
+)
+
+rattle_compile_fail_test(
+    name = "quoted_source_fails",
+    expected_errors = ["let pointer"],
+    root = "refused/main.rt",
+    deps = ["//library/std"],
+    tags = ["manual"],
+)
+
+rattle_compile_fail_test(
+    name = "wrong_stderr_fails",
+    crate_features = ["wrong"],
+    expected_stderr = "refused/main.stderr",
+    root = "refused/feature.rs",
+    deps = ["//library/std"],
+    tags = ["manual"],
+)
+
+rattle_compile_fail_test(
+    name = "missing_module_fails",
+    expected_errors = ["absent_module"],
+    root = "refused/absent.rt",
+    tags = ["manual"],
+)
+
+[
+    rattle_doc_test(
+        name = "doc_%s_fails" % case,
+        crate = ":documented",
+        srcs = ["cases/%s.rs" % case],
+        tags = ["manual"],
+        deps = ["//library/std"],
+    )
+    for case in [
+        "none",
+        "skipped",
+        "broken",
+        "compiles",
+        "panics",
+        "calm",
+        "open",
+        "misspelled",
+    ]
+]
+
+_REFUSED = {
+    "compiles_fails": "the source compiled",
+    "wrong_message_fails": "no message has: no such message",
+    "quoted_source_fails": "no message has: let pointer",
+    "wrong_stderr_fails": "stderr isn",
+    "missing_module_fails": "stopped before it checked",
+    "doc_none_fails": "no block was tested",
+    "doc_skipped_fails": "no block was tested",
+    "doc_broken_fails": "cases/broken.rs:5",
+    "doc_compiles_fails": "the source compiled",
+    "doc_panics_fails": "panicked",
+    "doc_calm_fails": "didn't panic",
+    "doc_open_fails": "this block is never closed",
+    "doc_misspelled_fails": "unknown attribute: compile-fail",
+}
+
+sh_test(
+    name = "refused_test",
+    size = "small",
+    srcs = ["refused.sh"],
+    args = [word for test, message in _REFUSED.items() for word in ["$(rootpath :%s)" % test, "\"%s\"" % message]],
+    data = [":" + test for test in _REFUSED],
+    tags = ["runs_program"],
+)
+
+sh_test(
+    name = "direct_test",
+    size = "small",
+    srcs = ["direct.sh"],
+    args = [
+        "$(rootpath //bazel:compile_fail.sh)",
+        "$(rootpath //bazel:rattle)",
+    ],
+    data = [
+        "//bazel:compile_fail.sh",
+        "//bazel:rattle",
+    ],
+)

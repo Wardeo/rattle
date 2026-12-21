@@ -78,6 +78,65 @@ These are the common ones. [`rules.bzl`](../bazel/rules.bzl) and [`proofs.bzl`](
 | `large`, `proof_megabytes` | Its steps of proving reserve more memory |
 | `threads` | Threads for each step. Raise it for a large crate. |
 
+### Code that must be refused
+
+`rattle_compile_fail_test` passes only if the compiler refuses a crate, with what you expected:
+
+```
+load("@rattle//bazel:rules.bzl", "rattle_compile_fail_test")
+
+rattle_compile_fail_test(
+    name = "no_double_move_test",
+    expected_errors = ["this value may have been moved"],
+    root = "refused/double_move.rt",
+    deps = ["@rattle//library/std"],
+)
+```
+
+Give `expected_errors`, a list of texts that its messages have to have, or `expected_stderr`, a file with exactly what it prints, or both. No text is found in the lines of source that an error quotes. The compiler runs in the root's folder, so it names files from there, as in `double_move.rt:4:14`. `srcs` has the crate's other files, and `deps`, `uses_core`, `crate_features`, `crate_env` and `crate_edition` are as for a library. The crate is named after the target.
+
+It compiles the crate and checks no proofs, so it can't test that a proof fails. It fails if the source compiles, if the compiler can't read a file or an option, such as for a missing module, or if the compiler crashes, times out or reports its own bug.
+
+### Examples in doc comments
+
+`rattle_doc_test` compiles and runs the fenced code blocks in the `///` and `//!` comments of a library's `.rt` and `.rs` files:
+
+```
+load("@rattle//bazel:rules.bzl", "rattle_doc_test", "rattle_library")
+
+rattle_library(name = "double", proved = False)
+
+rattle_doc_test(
+    name = "double_doc_test",
+    crate = ":double",
+    deps = ["@rattle//library/std"],
+)
+```
+
+````rattle
+/// ```
+/// use double::twice;
+/// assert_eq!(twice(2), 4);
+/// ```
+pub fn twice(number: u8) -> u8 {
+    number.wrapping_mul(2)
+}
+````
+
+Each block is a program that may name `crate` and `deps`, and is in the dialect of its file. One with no `fn main` is put in one. A line that starts with `# ` is compiled but isn't part of the example. An error names the source's file and line, though its columns count from the start of the block's text. `srcs` is by default the package's `src/`. The test gets no verdict, and proves nothing of the block or of `crate`.
+
+| Info string | What happens to the block |
+|---|---|
+| none, `rust`, `rattle` | Compiled and run |
+| `no_run` | Compiled and linked, but not run |
+| `should_panic` | Run, and has to panic |
+| `compile_fail` | The compiler has to refuse it, for any reason |
+| `ignore` | Skipped, and counted in the output |
+| `edition2021` and the like | The edition of a `.rs` block |
+| another language, such as `text` | Not tested, and counted in the output |
+
+The test fails if no block was tested, unless it has `allow_no_tests = True`. It doesn't read indented code blocks, `/** */` comments or `#[doc]`, and it can't link a crate that calls foreign code.
+
 ## Starting with no proofs
 
 In a module with `#![dialect(Rust)]`, overflow and bad indices panic, a float may be a NaN, and every type that it declares can be dropped. So [this](../tests/first_programs/word_frequency/src/main.rt) is proved safe with no contract and no `proofs/`:
