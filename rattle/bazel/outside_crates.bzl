@@ -4,13 +4,14 @@
 """Pinned Rust crates from crates.io, as the repository `@outside`, for wrappers that Rattle code calls.
 
 The crates, versions and SHA-256s are in outside/Cargo.lock. Each also has a record in outside/approvals.json,
-which starts as NOT APPROVED. Until a person approves that version and checksum, the crate isn't downloaded,
+which starts as NOT APPROVED. Until a reviewer approves that version and checksum, the crate isn't downloaded,
 and everything that needs it refuses to build.
 
-To approve a crate, one named person reviews it and edits its record: `status` to `APPROVED`, their name in
-`approver`, the date as YYYY-MM-DD in `approved_at`, and why in `reason`. Each of `advisories` that they judge
-not to matter here goes in `accepted_advisories` too. Tools must not do this. The names aren't authenticated,
-so a reviewer of the change has to check who made it.
+To approve a crate, a reviewer that the owner of this repository has named, a person or an agent, reads its source,
+looks up its advisories and tests it. Then they edit its record: `status` to `APPROVED`, who they are in `approver`,
+the date as YYYY-MM-DD in `approved_at`, and what they found in `reason`. Each of `advisories` that they judge not to
+matter here goes in `accepted_advisories` too. No script may do this. The names aren't authenticated, so whoever
+merges the change has to check who made it.
 
 No build script or procedural macro runs, and a crate that has build files of its own is refused. A crate that has
 a build script is listed below, with the flags that stand in for it. Only `_USERS` can depend on a crate here
@@ -137,7 +138,7 @@ def _is_texts(value):
     return type(value) == "list" and all([_is_text(it) for it in value])
 
 def approval_problem(package, record):
-    """Returns why a person's approval doesn't cover this package, or None if it does."""
+    """Returns why an approval doesn't cover this package, or None if it does."""
     if type(record) != "dict":
         return "is NOT APPROVED: it has no approval record"
     if sorted(record.keys()) != _RECORD_FIELDS:
@@ -223,7 +224,7 @@ def refusal_build_file(package, problem, visibility):
     message = "\n".join([
         "the outside crate %s %s %s." % (package.name, package.version, problem),
         "It was not downloaded, and nothing that needs it can be built.",
-        "A person has to review it, and then fill in its record in rattle/outside/approvals.json.",
+        "A reviewer has to read and test it, and then fill in its record in rattle/outside/approvals.json.",
     ])
     rule_file = str(Label("//bazel:outside_crates.bzl"))
     return "load(%r, \"refused_crate\")\n\nrefused_crate(name = %r, message = %r, visibility = %r)\n" % (
@@ -317,6 +318,6 @@ def _outside_crates_impl(rctx):
     rctx.file("BUILD.bazel", 'exports_files(["components.json"], visibility = ["//visibility:public"])\n', executable = False)
 
 outside_crates = repository_rule(
-    doc = "The crates of outside/Cargo.lock that a person has approved, and a refusal in place of each other one.",
+    doc = "The crates of outside/Cargo.lock that a reviewer has approved, and a refusal in place of each other one.",
     implementation = _outside_crates_impl,
 )

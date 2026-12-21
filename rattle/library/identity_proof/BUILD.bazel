@@ -3,7 +3,7 @@
 
 load("//bazel:rules.bzl", "rattle_library", "rattle_test")
 
-# As in //library/sigcheck, everything here is refused until a person approves the outside crates. So it is
+# As in //library/sigcheck, everything here is refused unless a reviewer approves the outside crates. So it is
 # `manual`: `//...` leaves it out, and that is NOT RUN, and not a pass.
 
 rattle_library(

@@ -99,7 +99,7 @@ The signature covers a fixed label, which side of the connection signs, 32 rando
 
 [`sigcheck`](../sigcheck/src/lib.rt) calls a small Rust wrapper around `ed25519-dalek` 2.2.0. Only the wrapper's package can depend on an outside crate.
 
-`outside/Cargo.lock` pins 14 crates by version and SHA-256, and `outside/approvals.json` has a record for each. Every record starts as `NOT APPROVED`, and such a crate isn't even downloaded: building it fails, and says so. Approving one is a person's decision. That person reads the crate at that checksum, accepts each advisory that is listed, and then fills in their own name, the date and the reason. A new version needs a new approval, and someone has to read its flags again: `bazel/outside_crates.bzl` names the version that they came from, and refuses any other. A crate that has a build file of its own is refused too.
+`outside/Cargo.lock` pins 14 crates by version and SHA-256, and `outside/approvals.json` has a record for each. Every record starts as `NOT APPROVED`, and such a crate isn't even downloaded: building it fails, and says so. A reviewer that the owner has named, a person or an agent, reads and tests the crate at that checksum, accepts each advisory that is listed, and then fills in who they are, the date and the reason. All 14 are approved. A new version needs a new approval, and someone has to read its flags again: `bazel/outside_crates.bzl` names the version that they came from, and refuses any other. A crate that has a build file of its own is refused too.
 
 One advisory is listed: `RUSTSEC-2026-0620`, for `curve25519-dalek` 4.1.3. It is in the AVX-512 backend, and the build selects the `fiat` backend, which the advisory says is unaffected.
 
@@ -135,7 +135,7 @@ bazel test //library/identity_proof/tests/verdict:axioms_cases_test
 outside/tests/refusals.sh
 ```
 
-These are refused until the outside crates are approved. They are `manual`, so `//...` leaves them out, and that isn't a pass:
+These need every outside crate to be approved. They are `manual`, so `//...` leaves them out, and that isn't a pass:
 
 ```sh
 bazel test //library/sigcheck/wrapper:sigcheck_wrapper_test

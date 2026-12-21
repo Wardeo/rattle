@@ -5,7 +5,7 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//bazel:rust.bzl", "RUSTC_FLAGS")
 
 # This is the one package that may name an outside crate. Its targets are `manual`, since they are refused
-# until a person approves those crates in //outside:approvals.json. Nothing here passes by being skipped.
+# unless a reviewer approves those crates in //outside:approvals.json. Nothing here passes by being skipped.
 
 # No unsafe code, and no unstable features.
 FLAGS = RUSTC_FLAGS + [
