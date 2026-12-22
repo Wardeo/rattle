@@ -83,7 +83,7 @@ def _run_source_step(ctx, step, extension, codegen_interfaces = [], other_output
     for option, file in other_outputs.items():
         arguments.add(option, file)
     arguments.add(ctx.file.root)
-    return _run_step(ctx, step, extension, arguments, ctx.files.srcs + interfaces + codegen_interfaces, other_outputs.values())
+    return _run_step(ctx, step, extension, arguments, ctx.files.srcs + ctx.files.included_files + interfaces + codegen_interfaces, other_outputs.values())
 
 def _for_constants(ctx):
     """The codegen interfaces that every step of the crate takes. Most crates need none, and wait for none."""
@@ -323,9 +323,10 @@ _ATTRIBUTES = _STEP_ATTRIBUTES | _FUEL | FOREIGN_ATTRIBUTES | PROOF_ATTRIBUTES |
     "const_eval": attr.bool(doc = "Its constants run another crate's `const fn`, or need the layout of another crate's type."),
     "crate_edition": attr.string(doc = "The edition that its `.rs` files were written for. Before 2024, some temporaries end later.", values = ["", "2015", "2018", "2021", "2024"]),
     "crate_env": attr.string_dict(doc = "What `env!` and `option_env!` find."),
-    "crate_features": attr.string_list(doc = "The features for `cfg` in its `.rs` files."),
+    "crate_features": attr.string_list(doc = "The features for `cfg`. In a `.rt` file, a false one can't leave out a contract."),
     "debug_assertions": attr.bool(doc = "Whether its `.rs` files have them.", default = True),
     "deps": attr.label_list(doc = "The crates that it names.", providers = [CrateInfo]),
+    "included_files": attr.label_list(doc = "The files outside the folder of its root that its `include_str!`s may read.", allow_files = True),
     "keeps_tests": attr.bool(doc = "Whether it is another target's NAME.tests."),
     "proves_on_build": attr.bool(doc = "If False, only a theorem_test or a verdict checks its proofs.", default = True),
     "root": attr.label(doc = "The file of its root module.", allow_single_file = [".rs", ".rt"], mandatory = True),
@@ -537,3 +538,147 @@ def rattle_test(name, crate, **kwargs):
     _harness(io_harness, Label("//bazel/harness:with_io.rt"), with_tests, [Label("//bazel/harness:proofs/Lib.antt")], kwargs)
     tags = {it: None for it in ["runs_program"] + kwargs.get("tags", [])}.keys()
     _crate_test(name = name, crate = with_tests, harness = harness, io_harness = io_harness, tags = tags, **own)
+
+# Tests of code that isn't a crate's: sources that the compiler has to refuse, and the examples in doc comments.
+_SNIPPET_ATTRIBUTES = LIMIT_ATTRIBUTES | {name: _ATTRIBUTES[name] for name in ["crate_edition", "crate_env", "crate_features", "deps"]} | {
+    "_compile_fail": attr.label(default = "//bazel:compile_fail.sh", allow_single_file = True),
+    "_rattle": _STEP_ATTRIBUTES["_rattle"],
+}
+
+def _quote(word):
+    return "'%s'" % word.replace("'", "'\\''")
+
+def _rooted(file):
+    """A runfile's path in a script, from wherever the script has changed to. `root` is where it started."""
+    return '"$root"/' + _quote(file.short_path)
+
+def _interface_words(crates):
+    words = []
+    for crate in crates:
+        words += ["--interface", _rooted(crate.interface), "--codegen-interface", _rooted(crate.codegen_interface)]
+    return words
+
+def _interface_files(crates):
+    return [file for crate in crates for file in [crate.interface, crate.codegen_interface]]
+
+def _compile_fail_test_impl(ctx):
+    expected = ctx.file.expected_stderr
+    if not expected and not ctx.attr.expected_errors:
+        fail("%s needs `expected_stderr` or `expected_errors`, or any refusal would pass" % ctx.label)
+    for text in ctx.attr.expected_errors:
+        # grep takes each line of a pattern on its own, so one would be enough.
+        if not text.strip() or "\n" in text:
+            fail("each of `expected_errors` is one line of text, and not empty, unlike %s" % repr(text))
+
+    crates = [dep[CrateInfo] for dep in ctx.attr.deps]
+    root = ctx.file.root
+    words = ["exec bash", _rooted(ctx.file._compile_fail), "--in", _quote(root.short_path.rpartition("/")[0] or ".")]
+    if expected:
+        words += ["--expected", _rooted(expected)]
+    for text in ctx.attr.expected_errors:
+        words += ["--contains", _quote(text)]
+
+    words += ["--", _rooted(ctx.executable._rattle), "object --baseline --output /dev/null"]
+    words += [_quote(word) for word in crate_words(ctx, [] if crates else [crate_name(ctx)]) + limit_words(ctx)]
+    words += _interface_words(crates) + [_quote(root.basename)]
+
+    script = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(script, "#!/bin/sh\nroot=$PWD\n%s\n" % " ".join(words), is_executable = True)
+    files = [ctx.executable._rattle, ctx.file._compile_fail, root] + ctx.files.srcs + _interface_files(crates)
+    files += [expected] if expected else []
+    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files))]
+
+_compile_fail_test = rule(
+    implementation = _compile_fail_test_impl,
+    attrs = _SNIPPET_ATTRIBUTES | {
+        "expected_errors": attr.string_list(doc = "Text that its messages have to have, each in one line."),
+        "expected_stderr": attr.label(doc = "What the compiler has to print, exactly.", allow_single_file = True),
+        "root": _ATTRIBUTES["root"],
+        "srcs": _ATTRIBUTES["srcs"],
+    },
+    test = True,
+)
+
+def rattle_compile_fail_test(name, root, deps = [], uses_core = True, size = "small", **kwargs):
+    """Checks that the compiler refuses a crate, with `expected_stderr`, `expected_errors` or both.
+
+    The crate's root is `root`, and `srcs` has its other files. `deps`, `uses_core`, `crate_features`, `crate_env`
+    and `crate_edition` are as for `rattle_library`. It compiles the crate as `rattle_library` would, and checks
+    no proofs, so it can't test that a proof fails.
+
+    It passes only if the compiler refuses the source. It fails if the source compiles, if the compiler can't read
+    a file or an option, or if it crashes, reports its own bug or times out.
+    """
+    deps = ([Label("//library/core")] if uses_core else []) + deps
+    _compile_fail_test(name = name, root = root, deps = deps, size = size, **kwargs)
+
+def _doc_test_impl(ctx):
+    tested = ctx.attr.crate
+    deps = [tested] + [dep for dep in ctx.attr.deps if dep.label != tested.label]
+    for dep in deps:
+        if dep[ForeignInfo].shims.to_list():
+            fail("%s can't link %s, which calls foreign code" % (ctx.label, dep.label))
+    crates = [dep[CrateInfo] for dep in deps]
+    _check_names(depset(transitive = [crate.named_interfaces for crate in crates]))
+
+    sources = [file for file in ctx.files.srcs if file.extension in ["rs", "rt"]]
+    if not sources and not ctx.attr.allow_no_tests:
+        fail("%s has no .rs or .rt file to read" % ctx.label)
+
+    # Each block is a crate named `doctest`.
+    options = []
+    for feature in ctx.attr.crate_features:
+        options += ["--feature", "doctest/" + feature]
+    for variable, value in ctx.attr.crate_env.items():
+        options += ["--env", "doctest/%s=%s" % (variable, value)]
+    limits = [_quote(word) for word in limit_words(ctx)]
+    objects = depset(transitive = [crate.objects for crate in crates], order = "postorder").to_list()
+
+    lines = [
+        "#!/bin/bash",
+        "root=$PWD",
+        "rattle=" + _rooted(ctx.executable._rattle),
+        "extractor=" + _rooted(ctx.file._blocks),
+        "refuser=" + _rooted(ctx.file._compile_fail),
+        "sources=(%s)" % " ".join([_quote(file.short_path) for file in sources]),
+        "compile=(%s)" % " ".join([_quote(word) for word in options] + limits + _interface_words(crates)),
+        "link=(%s)" % " ".join(limits),
+        "objects=(%s)" % " ".join([_rooted(file) for file in objects]),
+        "edition=" + _quote(ctx.attr.crate_edition),
+        "allow_no_tests=%d" % (1 if ctx.attr.allow_no_tests else 0),
+        "source " + _rooted(ctx.file._doc_test),
+    ]
+    script = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(script, "\n".join(lines) + "\n", is_executable = True)
+
+    files = [ctx.executable._rattle, ctx.file._blocks, ctx.file._compile_fail, ctx.file._doc_test]
+    files += sources + _interface_files(crates) + objects
+    return [DefaultInfo(executable = script, runfiles = ctx.runfiles(files))]
+
+_doc_test = rule(
+    implementation = _doc_test_impl,
+    attrs = _SNIPPET_ATTRIBUTES | {
+        "allow_no_tests": attr.bool(doc = "Whether to pass with no block to test."),
+        "crate": attr.label(doc = "The library that the examples are about.", providers = [CrateInfo, ForeignInfo], mandatory = True),
+        "srcs": attr.label_list(doc = "The files whose doc comments it reads.", allow_files = True),
+        "_blocks": attr.label(default = "//bazel:doc_blocks.awk", allow_single_file = True),
+        "_doc_test": attr.label(default = "//bazel:doc_test.sh", allow_single_file = True),
+    },
+    test = True,
+)
+
+def rattle_doc_test(name, crate, srcs = None, deps = [], uses_core = True, size = "small", tags = [], **kwargs):
+    """Compiles and runs the fenced code blocks in the `///` and `//!` comments of `srcs`.
+
+    `srcs` is by default the package's src/. Each block is a program of its own that may name `crate` and `deps`,
+    which are all that it gets: list `@rattle//library/std` for `println!`. It gets no verdict.
+
+    A block with no info string, or `rust` or `rattle`, is compiled and run. `no_run` only compiles it,
+    `should_panic` expects a panic, `compile_fail` expects the compiler to refuse it, and `ignore` skips it.
+    Blocks in other languages aren't tested. With no block tested, the test fails, unless `allow_no_tests`.
+    """
+    if srcs == None:
+        srcs = native.glob(["src/**/*.rs", "src/**/*.rt"], allow_empty = True)
+    deps = ([Label("//library/core")] if uses_core else []) + deps
+    tags = {it: None for it in ["runs_program"] + tags}.keys()
+    _doc_test(name = name, crate = crate, srcs = srcs, deps = deps, size = size, tags = tags, **kwargs)

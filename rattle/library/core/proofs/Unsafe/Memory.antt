@@ -19,6 +19,7 @@ pub mod RawBytes
 pub mod References
 pub mod Swapping
 pub mod Unaligned
+pub mod Volatile
 pub mod Casts
 pub mod Borrowed
 pub mod Bytes

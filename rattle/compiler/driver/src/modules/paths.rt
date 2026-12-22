@@ -227,6 +227,48 @@ pub(super) fn within(top: &str, folder: &str, written: &str) -> Option<String> {
     Some(path)
 }
 
+/// What an `include_str!` reads: a path [`within`] `top`, or else one of `named`.
+pub(super) fn includable(top: &str, folder: &str, written: &str, named: &[String]) -> Option<String> {
+    match within(top, folder, written) {
+        Some(path) => Some(path),
+        None => one_of(folder, written, named),
+    }
+}
+
+/// The plain path from a folder, if one of `named` has the same. Only whole paths are compared, so naming a
+/// folder names none of its files. As in [`within`], `written` has no empty part, so it isn't absolute.
+fn one_of(folder: &str, written: &str, named: &[String]) -> Option<String> {
+    if written.split('/').any(|part| part.is_empty()) {
+        return None;
+    }
+    let path = plain(format!("{folder}/{written}").as_str());
+    let is_named = named.iter().any(|it| plain(it.as_str()) == path);
+    is_named.then_some(path)
+}
+
+/// `path` with no `.` or empty part, and with no `..` after a name. It reads no file system, so the file that is
+/// read is the one at this path, even where a link leads elsewhere.
+fn plain(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if matches!(parts.last(), Some(&last) if last != "..") => {
+                parts.pop();
+            }
+            _ => parts.push(part),
+        }
+    }
+
+    let mut joined = String::from(if path.starts_with("/") { "/" } else { "" });
+    let mut before = "";
+    for part in parts {
+        joined = format!("{joined}{before}{part}");
+        before = "/";
+    }
+    joined
+}
+
 /// The files that have been read, and which module's file declares each module.
 #[derive(Drop)]
 pub(super) struct Declared {

@@ -3,7 +3,7 @@
 
 //! The first step, which edits only attributes.
 
-use super::attribute::{Sifted, sift, tokens_of};
+use super::attribute::{Sifted, may_change_contracts, sift, tokens_of};
 use super::find::{Attributes, Flat};
 use super::{Edit, Errors, Filler, Stretch, Text, find};
 use crate::Error;
@@ -36,6 +36,8 @@ pub(super) struct Mark {
 #[derive(Clone, Copy)]
 pub(super) enum Cause {
     Condition,
+    /// A condition about features, in a file that can have antt.
+    Features,
     InnerCondition,
     Test,
 }
@@ -142,6 +144,8 @@ impl Plan {
         if sifted.is_false {
             return Ok(Some(if sifted.is_inner {
                 Cause::InnerCondition
+            } else if sifted.is_of_features {
+                Cause::Features
             } else {
                 Cause::Condition
             }));
@@ -164,6 +168,9 @@ impl Plan {
         for &attribute in run {
             if text.may_have_antt() && !is_tokens(conditions, text, attribute) {
                 return Err((attribute, Error::MisplacedCondition));
+            }
+            if matches!(mark.cause, Cause::Features) && changes_contracts(text, attribute) {
+                return Err((attribute, Error::ContractOfFeature));
             }
             self.edits.push(Edit::erasing(attribute));
         }
@@ -206,6 +213,13 @@ impl Plan {
         if erased.start < erased.end {
             self.edits.push(Edit { erased, filler });
         }
+    }
+}
+
+fn changes_contracts(text: Text<'_>, attribute: Stretch) -> bool {
+    match text.part(attribute) {
+        Ok(input) => may_change_contracts(input),
+        Err(_) => true,
     }
 }
 

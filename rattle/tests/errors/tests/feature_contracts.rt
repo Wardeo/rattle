@@ -1,0 +1,35 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+#[cfg(feature = "loud")]
+pub fn volume() -> u8
+    ensures { result ≡ 11 }
+{
+    11
+}
+
+#[cfg(not(feature = "loud"))]
+pub fn volume() -> u8
+    ensures { result ≡ 3 }
+{
+    3
+}
+
+#[cfg(feature = "loud")]
+mod speaker;
+
+#[cfg(feature = "loud")]
+macro_rules! shout {
+    () => {};
+}
+
+#[cfg(feature = "loud")]
+mod outer {
+    pub mod inner {
+        #[total]
+        pub fn marked() {}
+    }
+}
+
+#[cfg(feature = "loud")]
+pub fn plain() {}

@@ -3,6 +3,7 @@
 
 //! The second step, which finds what the marked attributes were on.
 
+use super::attribute::may_change_contracts;
 use super::find::Flat;
 use super::nodes::{Found, Node};
 use super::plan::{Cause, Mark};
@@ -168,6 +169,13 @@ fn owner(
             end: node.text.end,
             ..gap
         },
+        (Cause::Features, Some(node)) if is_item(node.form) => {
+            check_no_contract(text, node.text)?;
+            Stretch {
+                end: node.text.end,
+                ..gap
+            }
+        }
         (Cause::InnerCondition, _) if text.allows_any => module_around(nodes, gap.start)?,
         _ => return Err(Error::MisplacedCondition),
     };
@@ -197,6 +205,40 @@ fn has_false_clause(text: Text<'_>, node: Node) -> bool {
     match &syntax::parse_piece(syntax::Nonterminal::Item, input) {
         Ok(piece) => piece.has_contract(false),
         Err(_) => true,
+    }
+}
+
+/// Two choices of features must not give an item two contracts. So where a contract can be, a false
+/// feature leaves out no item that has one, or that may hide one. The build in which it holds may have
+/// it, but then the other build fails.
+fn check_no_contract(text: Text<'_>, item: Stretch) -> Result<(), Error> {
+    let Found { nodes, errors, .. } = Found::touching(text, &[item]);
+    if let Some(&(_, error)) = errors.first() {
+        return Err(error);
+    }
+    for &node in &nodes {
+        if node.text.start >= item.start && may_have_contract(text, node) {
+            return Err(Error::ContractOfFeature);
+        }
+    }
+    Ok(())
+}
+
+/// Whether the node itself may, apart from those inside it. A `prove!` is no contract.
+fn may_have_contract(text: Text<'_>, node: Node) -> bool {
+    match node.form {
+        Form::Clause | Form::Ghost | Form::GhostField | Form::GhostUse => true,
+        Form::Broken | Form::MacroItem | Form::MacroRules => true,
+        Form::Attribute => match text.part(node.text) {
+            Ok(attribute) => may_change_contracts(attribute),
+            Err(_) => true,
+        },
+        // A `mod name;` has a file that is read later, or not at all.
+        Form::Module => match text.part(node.text) {
+            Ok(module) => !module.as_str().ends_with("}"),
+            Err(_) => true,
+        },
+        _ => false,
     }
 }
 

@@ -1,0 +1,209 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Making a name out of what a client says. Only these functions fold case and separators.
+//! Parsing never does.
+
+use crate::{
+    FQN_MAX_LEN, HANDLE_MAX_LEN, Identity, MODEL_MAX_LEN, NAME_MAX_LEN, ORG_MAX_LEN,
+    RESERVED_HARDWARE_ID, SEPARATOR, SOURCE_MAX_LEN, UNKNOWN, concat, is_hardware_id,
+    is_lower_hex, is_slug,
+};
+
+/// The handle of a nickname that has nothing to canonicalise.
+pub const FALLBACK_HANDLE: &str = "session";
+
+/// What became of a client's hint.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HintState {
+    /// The client sent a value and it canonicalised. It is still a claim, never a proof.
+    Asserted,
+    /// The client sent nothing.
+    Absent,
+    /// The client sent a value that didn't canonicalise, so the segment is `unknown`.
+    Invalid,
+}
+
+impl HintState {
+    /// The stored spelling.
+    #[total]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HintState::Asserted => "asserted",
+            HintState::Absent => "absent",
+            HintState::Invalid => "invalid",
+        }
+    }
+
+    /// Parses the stored spelling.
+    #[never_panics]
+    pub fn parse(text: &str) -> Option<HintState> {
+        if text == "asserted" {
+            Some(HintState::Asserted)
+        } else if text == "absent" {
+            Some(HintState::Absent)
+        } else if text == "invalid" {
+            Some(HintState::Invalid)
+        } else {
+            None
+        }
+    }
+}
+
+/// Folds `raw`, stores what fits in `out`, and gives the length of the whole folded value.
+/// `None` means that `raw` has a byte that is refused.
+#[never_panics]
+fn fold(raw: &str, out: &mut [u8]) -> Option<usize> {
+    // Look-alikes, and the Kelvin sign that lower-cases to `k`, are refused and never folded.
+    if !raw.is_ascii() {
+        return None;
+    }
+    let mut slots = out.iter_mut();
+    let mut total: usize = 0;
+    // A run of separators becomes one `-`, and only between two letters or digits.
+    let mut owes_dash = false;
+    for &byte in raw.as_bytes() {
+        let folded = match byte {
+            b'a'..=b'z' | b'0'..=b'9' => byte,
+            b'A'..=b'Z' => byte.to_ascii_lowercase(),
+            b'-' | b'_' | b'.' | b' ' | b'/' => {
+                owes_dash = total > 0;
+                continue;
+            }
+            _ => return None,
+        };
+        if owes_dash {
+            if let Some(slot) = slots.next() {
+                *slot = b'-';
+            }
+            total = total.wrapping_add(1);
+            owes_dash = false;
+        }
+        if let Some(slot) = slots.next() {
+            *slot = folded;
+        }
+        total = total.wrapping_add(1);
+    }
+    Some(total)
+}
+
+/// Canonicalises a client's value into a segment of at most `limit` bytes, or refuses it.
+/// A value over the cap is refused, not cut. It is also refused if it doesn't fit `out`.
+///
+/// Non-ASCII, `:`, controls and other punctuation are refused. ASCII upper case is lowered.
+/// `_`, `.`, space and `/` become `-`, a run of `-` becomes one, and `-` at either end goes.
+#[never_panics]
+pub fn canonical_segment<'b>(raw: &str, limit: usize, out: &'b mut [u8]) -> Option<&'b str>
+    ensures fits { (found : _) → result ≡ Some found → length found.now ≤ limit }
+{
+    let total = fold(raw, out)?;
+    if total == 0 {
+        return None;
+    }
+    let text = core::str::from_utf8(out.get(..total)?).ok()?;
+    if text.len() > limit {
+        return None;
+    }
+    Some(text)
+}
+
+/// A `source` or `model` segment from an optional hint: the canonical value, or `unknown` and why.
+#[never_panics]
+pub fn label_segment<'b>(hint: Option<&str>, limit: usize, out: &'b mut [u8]) -> (&'b str, HintState) {
+    let Some(value) = hint else { return (UNKNOWN, HintState::Absent) };
+    if value.is_empty() {
+        return (UNKNOWN, HintState::Absent);
+    }
+    match canonical_segment(value, limit, out) {
+        Some(label) => (label, HintState::Asserted),
+        None => (UNKNOWN, HintState::Invalid),
+    }
+}
+
+/// The handle of a nickname: canonicalised and cut to [`HANDLE_MAX_LEN`], or
+/// [`FALLBACK_HANDLE`].
+#[never_panics]
+pub fn handle_of_nickname<'b>(nickname: &str, out: &'b mut [u8; HANDLE_MAX_LEN]) -> &'b str {
+    let Some(total) = fold(nickname, out) else { return FALLBACK_HANDLE };
+    let kept = if total < HANDLE_MAX_LEN { total } else { HANDLE_MAX_LEN };
+    let Some(bytes) = out.get(..kept) else { return FALLBACK_HANDLE };
+    let Ok(cut) = core::str::from_utf8(bytes) else { return FALLBACK_HANDLE };
+    // Dashes are never doubled, so the cut leaves at most one at the end.
+    let handle = match cut.strip_suffix('-') {
+        Some(shorter) => shorter,
+        None => cut,
+    };
+    if handle.is_empty() { FALLBACK_HANDLE } else { handle }
+}
+
+/// The `name` segment: the handle, `-`, and the first 8 hex of `identity_hex`. `None` unless
+/// those are 8 lower-case hex.
+#[never_panics]
+pub fn name_segment<'b>(
+    nickname: &str,
+    identity_hex: &str,
+    out: &'b mut [u8; NAME_MAX_LEN],
+) -> Option<&'b str> {
+    let hex = identity_hex.as_bytes().get(..8)?;
+    for &byte in hex {
+        if !is_lower_hex(byte) {
+            return None;
+        }
+    }
+    let hex = core::str::from_utf8(hex).ok()?;
+    let mut handle = [0; HANDLE_MAX_LEN];
+    let handle = handle_of_nickname(nickname, &mut handle);
+    concat(&[handle, "-", hex], out)
+}
+
+/// What the side that composes an identity knows. Only the two hints are the client's. The
+/// caller must take the rest from what it derived itself, never from a request field.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct StampInputs<'a> {
+    /// The client's claim of its source, if it sent one.
+    pub source_hint: Option<&'a str>,
+    /// The client's claim of its model, if it sent one.
+    pub model_hint: Option<&'a str>,
+    /// The connection's one org, if it has exactly one.
+    pub org: Option<&'a str>,
+    /// The accepted nickname.
+    pub nickname: &'a str,
+    /// The durable identity's id, in lower-case hex.
+    pub identity_hex: &'a str,
+    /// The hardware id of the key that signed for this session, if one could be read.
+    pub hardware_id: Option<&'a str>,
+}
+
+/// A composed identity, and what became of the two hints.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Stamp<'b> {
+    pub identity: Identity<'b>,
+    pub source_hint: HintState,
+    pub model_hint: HintState,
+}
+
+/// Composes an identity into `out`. A missing or bad hint never refuses it. `None` means that
+/// the identity id is unusable.
+#[never_panics]
+pub fn compose<'b>(inputs: &StampInputs<'_>, out: &'b mut [u8; FQN_MAX_LEN]) -> Option<Stamp<'b>> {
+    let mut source_buffer = [0; SOURCE_MAX_LEN];
+    let mut model_buffer = [0; MODEL_MAX_LEN];
+    let mut name_buffer = [0; NAME_MAX_LEN];
+    let (source, source_hint) = label_segment(inputs.source_hint, SOURCE_MAX_LEN, &mut source_buffer);
+    let (model, model_hint) = label_segment(inputs.model_hint, MODEL_MAX_LEN, &mut model_buffer);
+    let org = match inputs.org {
+        Some(org) if is_slug(org, ORG_MAX_LEN) => org,
+        _ => UNKNOWN,
+    };
+    let name = name_segment(inputs.nickname, inputs.identity_hex, &mut name_buffer)?;
+    let hardware_id = match inputs.hardware_id {
+        Some(id) if is_hardware_id(id) => id,
+        _ => RESERVED_HARDWARE_ID,
+    };
+    let text = concat(
+        &[source, SEPARATOR, model, SEPARATOR, org, SEPARATOR, name, SEPARATOR, hardware_id],
+        out,
+    )?;
+    let identity = Identity::parse(text)?;
+    Some(Stamp { identity, source_hint, model_hint })
+}

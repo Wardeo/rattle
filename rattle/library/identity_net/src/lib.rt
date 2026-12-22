@@ -1,0 +1,278 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! TCP streams that carry a peer's identity.
+//!
+//! An [`Identified`] stream can only be made by running a [`Verifier`] that the caller gives,
+//! so code that takes one can't be handed a connection that skipped it.
+//!
+//! **This layer enforces that a verifier ran. It doesn't prove who the peer is.** Rattle has
+//! no TLS and no signature checking, so what the identity is worth is what the verifier is
+//! worth, and nothing here encrypts or authenticates the bytes that follow. `source` and
+//! `model` are labels that a client claims: use them to refuse, never to grant. An identity is
+//! not a permission.
+
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::time::Duration;
+
+use identity::{FQN_MAX_LEN, Identity};
+
+/// What to do with a peer whose hardware id is the reserved one, which names no key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unkeyed {
+    Refuse,
+    Allow,
+}
+
+/// What a verifier says that the peer's identity is, as text that isn't parsed yet.
+#[derive(Clone, Copy)]
+pub struct Claimed {
+    bytes: [u8; FQN_MAX_LEN],
+    len: usize,
+    /// Whether `bytes` holds all of the text.
+    is_whole: bool,
+}
+
+impl Claimed {
+    /// Text that is longer than an identity may be is kept as malformed, and is never cut down
+    /// into one that parses.
+    #[never_panics]
+    pub fn new(text: &[u8]) -> Claimed {
+        let mut bytes = [0u8; FQN_MAX_LEN];
+        let mut len: usize = 0;
+        {
+            let mut slots = bytes.iter_mut();
+            for &byte in text {
+                let Some(slot) = slots.next() else { break };
+                *slot = byte;
+                len = len.wrapping_add(1);
+            }
+        }
+        Claimed { bytes, len, is_whole: len == text.len() }
+    }
+
+    #[never_panics]
+    fn identity(&self) -> Option<Identity<'_>> {
+        if !self.is_whole {
+            return None;
+        }
+        let text = core::str::from_utf8(self.bytes.get(..self.len)?).ok()?;
+        Identity::parse(text)
+    }
+}
+
+/// Decides who a peer is.
+///
+/// It may talk to the peer first, through [`Handshake`]. Set timeouts there: a peer that says
+/// nothing otherwise holds the caller for ever.
+pub trait Verifier {
+    /// Why it refused.
+    type Error: Drop;
+
+    fn verify(&mut self, peer: &mut Handshake<'_>) -> Result<Claimed, Self::Error>;
+}
+
+/// A connection that has no identity yet. Only a verifier gets one, for as long as it runs.
+/// It can't be kept, cloned or turned back into the stream.
+#[derive(Drop)]
+pub struct Handshake<'a> {
+    stream: &'a TcpStream,
+}
+
+impl Handshake<'_> {
+    #[unconfined]
+    pub fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut stream = self.stream;
+        Read::read(&mut stream, buffer)
+    }
+
+    #[unconfined]
+    pub fn read_exact(&mut self, buffer: &mut [u8]) -> io::Result<()> {
+        let mut stream = self.stream;
+        Read::read_exact(&mut stream, buffer)
+    }
+
+    #[unconfined]
+    pub fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let mut stream = self.stream;
+        Write::write_all(&mut stream, bytes)
+    }
+
+    #[unconfined]
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.stream.local_addr()
+    }
+
+    #[unconfined]
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+        self.stream.peer_addr()
+    }
+
+    #[unconfined]
+    pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.stream.set_read_timeout(timeout)
+    }
+
+    #[unconfined]
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.stream.set_write_timeout(timeout)
+    }
+}
+
+/// Why there is no identified stream. The connection is closed.
+#[derive(Drop)]
+pub enum Refusal<E> {
+    /// Connecting or accepting failed.
+    Io(io::Error),
+    /// The verifier refused.
+    Verifier(E),
+    /// What the verifier gave isn't an identity.
+    Malformed,
+    /// The hardware id is the reserved one, and the caller didn't allow that.
+    Unkeyed,
+}
+
+/// Whether a peer may pass: the reserved hardware id takes the caller's leave.
+#[total]
+fn admits(allowed: bool, reserved: bool) -> bool
+    ensures reserved_needs_leave { result ≡ true → reserved ≡ true → allowed ≡ true }
+{
+    allowed || !reserved
+}
+
+/// A connection, and the identity that a verifier gave its peer. Its fields are private.
+#[derive(Drop)]
+pub struct Identified {
+    stream: TcpStream,
+    claimed: Claimed,
+}
+
+impl Identified {
+    /// Runs `verifier` on a stream, and drops the stream if it is refused.
+    ///
+    /// A caller who kept another descriptor for the same socket, from `try_clone`, still has it.
+    #[unconfined]
+    pub fn verify<V: Verifier>(
+        stream: TcpStream,
+        unkeyed: Unkeyed,
+        verifier: &mut V,
+    ) -> Result<Identified, Refusal<V::Error>> {
+        let outcome = {
+            let mut peer = Handshake { stream: &stream };
+            verifier.verify(&mut peer)
+        };
+        let claimed = match outcome {
+            Ok(claimed) => claimed,
+            Err(error) => return Err(Refusal::Verifier(error)),
+        };
+        let reserved = match claimed.identity() {
+            Some(identity) => identity.is_unkeyed(),
+            None => return Err(Refusal::Malformed),
+        };
+        let allowed = match unkeyed {
+            Unkeyed::Allow => true,
+            Unkeyed::Refuse => false,
+        };
+        if !admits(allowed, reserved) {
+            return Err(Refusal::Unkeyed);
+        }
+        Ok(Identified { stream, claimed })
+    }
+
+    /// Connects, and verifies the server.
+    #[unconfined]
+    pub fn connect<A: ToSocketAddrs + Drop, V: Verifier>(
+        addresses: A,
+        unkeyed: Unkeyed,
+        verifier: &mut V,
+    ) -> Result<Identified, Refusal<V::Error>> {
+        match TcpStream::connect(addresses) {
+            Ok(stream) => Identified::verify(stream, unkeyed, verifier),
+            Err(error) => Err(Refusal::Io(error)),
+        }
+    }
+
+    /// The identity that the verifier gave.
+    pub fn identity(&self) -> Identity<'_> {
+        // `verify` parsed this same text, and nothing changes it.
+        let Some(identity) = self.claimed.identity() else { unreachable!() };
+        identity
+    }
+
+    #[unconfined]
+    pub fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        Read::read(&mut self.stream, buffer)
+    }
+
+    #[unconfined]
+    pub fn read_exact(&mut self, buffer: &mut [u8]) -> io::Result<()> {
+        Read::read_exact(&mut self.stream, buffer)
+    }
+
+    #[unconfined]
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        Write::write(&mut self.stream, bytes)
+    }
+
+    #[unconfined]
+    pub fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        Write::write_all(&mut self.stream, bytes)
+    }
+
+    #[unconfined]
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.stream.local_addr()
+    }
+
+    #[unconfined]
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+        self.stream.peer_addr()
+    }
+
+    #[unconfined]
+    pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+        self.stream.shutdown(how)
+    }
+
+    #[unconfined]
+    pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.stream.set_read_timeout(timeout)
+    }
+
+    #[unconfined]
+    pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.stream.set_write_timeout(timeout)
+    }
+}
+
+/// A listener that gives only identified streams. It doesn't give out the listener inside.
+#[derive(Drop)]
+pub struct IdentifiedListener {
+    listener: TcpListener,
+}
+
+impl IdentifiedListener {
+    #[unconfined]
+    pub fn bind<A: ToSocketAddrs + Drop>(addresses: A) -> io::Result<IdentifiedListener> {
+        Ok(IdentifiedListener { listener: TcpListener::bind(addresses)? })
+    }
+
+    #[unconfined]
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+
+    /// Accepts one connection, and verifies it before giving it out.
+    #[unconfined]
+    pub fn accept<V: Verifier>(
+        &self,
+        unkeyed: Unkeyed,
+        verifier: &mut V,
+    ) -> Result<Identified, Refusal<V::Error>> {
+        match self.listener.accept() {
+            Ok((stream, _)) => Identified::verify(stream, unkeyed, verifier),
+            Err(error) => Err(Refusal::Io(error)),
+        }
+    }
+}

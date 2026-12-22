@@ -1,0 +1,112 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! `ptr::write_volatile` and `slice::wipe`, beside plain writes that nothing reads.
+
+use crate::Rule;
+use crate::code::Code;
+use machine::Width;
+use x64::{Imm, Inst, Long, Op, Rm};
+use x64_asm::Item;
+
+/// What each sample writes.
+const MARK: u32 = 0x5A5A5A5A;
+
+/// The length of the arrays that are cleared.
+const KEY: usize = 96;
+
+pub const RULES: [Rule; 7] = [
+    (
+        "forgotten_write",
+        "a plain write that nothing reads is dropped",
+        |it| it.assembled_ops(makes_mark) == 0,
+    ),
+    (
+        "volatile_write",
+        "a volatile write that nothing reads stays",
+        |it| it.assembled_ops(makes_mark) == 1,
+    ),
+    (
+        "volatile_twice",
+        "a volatile write stays though the next covers it",
+        |it| it.assembled_ops(makes_mark) == 1,
+    ),
+    (
+        "forgotten_fill",
+        "a plain fill that nothing reads is dropped",
+        |it| stored_after_call(it) == Some(0),
+    ),
+    (
+        "wiped",
+        "a wipe that nothing reads stays",
+        |it| matches!(stored_after_call(it), Some(bytes) if bytes >= KEY),
+    ),
+    (
+        "plain_read",
+        "a value just stored is not loaded",
+        |it| it.assembled_ops(loads) == 0,
+    ),
+    (
+        "volatile_read",
+        "a volatile read loads it",
+        |it| it.assembled_ops(loads) >= 1,
+    ),
+];
+
+/// The mark is in the store itself, or goes to a register first. A write that is dropped leaves neither.
+fn makes_mark(op: Op) -> bool {
+    match op {
+        Op::StoreImm {
+            imm: Imm::I32 { bits },
+            ..
+        } => bits == MARK,
+        Op::Const { value, .. } => value == MARK as u64,
+        _ => false,
+    }
+}
+
+/// How many bytes the stores after the last call write. The barrier itself stores the slice's address and
+/// length, so that there is a store shows nothing.
+fn stored_after_call(code: &Code) -> Option<usize> {
+    let mut stored = None;
+    for item in &code.assembled {
+        match *item {
+            Item::Call { .. }
+            | Item::CallVia { .. }
+            | Item::Inst {
+                inst: Inst::Call { .. } | Inst::CallTo { .. },
+            } => stored = Some(0),
+            Item::Inst {
+                inst: Inst::Op { op, .. },
+            } => stored = stored.map(|bytes| bytes + stored_by(op)),
+            _ => {}
+        }
+    }
+    stored
+}
+
+fn stored_by(op: Op) -> usize {
+    match op {
+        Op::Store { w, .. } => match w {
+            Width::W8 => 1,
+            Width::W16 => 2,
+            Width::W32 => 4,
+            Width::W64 => 8,
+        },
+        Op::StoreImm { imm, .. } => match imm {
+            Imm::I8 { .. } => 1,
+            Imm::I16 { .. } => 2,
+            Imm::I32 { .. } => 4,
+            Imm::I64 { .. } => 8,
+        },
+        Op::VecStore { .. } => 16,
+        Op::Long {
+            op: Long::Store { .. },
+        } => 32,
+        _ => 0,
+    }
+}
+
+fn loads(op: Op) -> bool {
+    matches!(op, Op::Mov { src: Rm::Mem { .. }, .. })
+}

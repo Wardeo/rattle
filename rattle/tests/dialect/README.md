@@ -18,11 +18,13 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 
 ## Conditions
 
-A `.rs` file can use `cfg`, `cfg_attr` and `cfg!`, and so can a macro that it calls. A `.rt` file has only `cfg(test)`, so no other condition can add or remove a contract. A contract may still name an item that one chooses, or get an argument from such a macro.
+A `.rs` file can use `cfg`, `cfg_attr` and `cfg!`, and so can a macro that it calls. In a `.rt` file, a condition is `test` alone, or `feature = ".."` with any `all`, `any` and `not`, and it goes on an item or in a `cfg!`. There, a false feature can't leave out an item with a contract, a macro, or a `mod name;`, whose file could have one. So no two choices of features give an item different contracts, since at most one of them builds. A contract may still name an item that a condition chooses, or get an argument from such a macro.
 
 What a false `cfg` marks is [erased](../../compiler/syntax/expand/src/erase.rt) before any other pass, so it is neither checked nor proved. The exception is `test`, since [a build proves a crate both ways](../runner/README.md#tests-are-proved). The target [fixes](../../compiler/syntax/expand/src/conditions.rt) every condition but `test`, `debug_assertions` and the features, and no `target_feature` holds. A rule's `crate_features` sets the features, `debug_assertions = False` turns those off, and its verdict covers only that choice. A `debug_assert!` that is off is still checked, as a branch that isn't taken.
 
 `env!` and `option_env!` read only what a rule's `crate_env` gives, in a file of either kind, and never the compiler's environment.
+
+`include_str!` reads files inside the folder of the crate's root. To read one outside it, such as a version number at the top of a repository, a rule names the file in `included_files`. By hand, that is `--include-file CRATE/PATH`, with the path written as the root's is. [The dialect's test](included/BUILD.bazel) does this.
 
 A `cfg` can't leave out a tuple's element. In a fragment that a macro parses, such as an `$e:expr`, it goes only on an item, a field, a variant or a generic parameter. A macro's rule can't write both a contract and a `cfg`. A `cfg_attr` of several attributes shifts the columns after it on its line.
 

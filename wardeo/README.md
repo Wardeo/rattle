@@ -1,7 +1,8 @@
 # Wardeo fork of Rattle
 
 This is [Wardeo](https://github.com/Wardeo)'s fork of [anthropics/rattle](https://github.com/anthropics/rattle)
-(Apache-2.0). Everything Wardeo adds lives in this `wardeo/` folder, `.devcontainer/` and `.dockerignore`, so
+(Apache-2.0). What Wardeo adds lives in this `wardeo/` folder, `.devcontainer/` and `.dockerignore`, apart from
+the fixes and libraries under [Gaps](#gaps-found-and-what-we-are-doing), which have to sit in `rattle/`. So
 the upstream tree stays easy to rebase onto. The fork tracks upstream `main` (forked at `3237c149`, "Initial
 release").
 
@@ -91,11 +92,12 @@ The real gaps in the language and compiler:
 
 | Gap | Effect | Plan |
 |---|---|---|
-| No volatile memory access (`write_volatile`) | A secret-wiping routine can be optimised away | Add a volatile-write intrinsic to the compiler, the backend, and the x86 model that the proofs rely on |
-| `crate_features` applies to `.rs` files only | Features have to collapse to `cfg(test)` | Extend it to `.rt` files |
-| No doctests and no compile-fail tests | API tripwire tests cannot be ported | Add a `rattle_compile_fail_test` rule |
-| `include_str!` only reads inside the crate's folder | Shared files at the repository root cannot be included | Allow files declared in BUILD.bazel |
+| No volatile memory access (`write_volatile`) | A secret-wiping routine can be optimised away | `ptr::write_volatile` is written, with a proof and tests, and is NOT RUN: nothing has compiled it yet. It is a store and then a `black_box` of the pointer, which every backend already treats as a barrier, so it needs no new intrinsic. `slice::wipe` clears a whole slice behind one barrier. `ptr::read_volatile` reads past the same barrier. Neither is for a device's memory |
+| `crate_features` applies to `.rs` files only | Features have to collapse to `cfg(test)` | Written for `.rt` files too, and NOT RUN. A false feature can't leave out a contract, a macro or a `mod name;` there |
+| No doctests and no compile-fail tests | API tripwire tests cannot be ported | Written, and NOT RUN: `rattle_compile_fail_test` and `rattle_doc_test`. Neither can test that a proof fails |
+| `include_str!` only reads inside the crate's folder | Shared files at the repository root cannot be included | Written, and NOT RUN: `included_files` names the exact files that a crate may include from outside |
 | No outside crates (tokio, rustls, serde and the rest) | Most real Rust services cannot be ported | Design question, not yet decided |
+| No way to name who is on a connection, or who made an output | Each program invents its own, and can't tell a checked name from a claimed one | Written, and NOT RUN: [`rattle/library/identity`](../rattle/library/identity/README.md) and `identity_net`. A verifier has to run before a stream counts as identified. It checks no signature, since Rattle has none, and nothing in the build writes the record yet |
 
 Any change to this fork touches what Rattle's proofs rely on. Each one ships with its own tests and a
 `malcontent diff` against upstream, and nothing here is offered back upstream without review.

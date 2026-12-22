@@ -1,0 +1,36 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_compile_fail_test", "rattle_library")
+
+rattle_library(
+    name = "identity_net",
+    deps = [
+        "//library/identity",
+        "//library/std",
+    ],
+)
+
+# Code outside the crate can't make an `Identified` itself.
+rattle_compile_fail_test(
+    name = "forged_identified_test",
+    expected_errors = ["private"],
+    root = "refused/forged.rt",
+    deps = [
+        ":identity_net",
+        "//library/identity",
+        "//library/std",
+    ],
+)
+
+# A bare stream can't stand in for an identified one.
+rattle_compile_fail_test(
+    name = "unidentified_stream_test",
+    expected_errors = ["expected `Identified`, found `TcpStream`"],
+    root = "refused/unidentified.rt",
+    deps = [
+        ":identity_net",
+        "//library/identity",
+        "//library/std",
+    ],
+)

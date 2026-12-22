@@ -1,0 +1,20 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Clearing bytes for good, such as a key's.
+
+use super::fill_bytes;
+use crate::hint;
+
+/// Sets every byte to 0, and keeps those writes even if nothing in the program reads them.
+///
+/// It fills the slice in one operation, and then hides it once, so it costs little more than a fill. As for
+/// `ptr::write_volatile`, the contract can't say that the machine code has the writes, and copies of the
+/// bytes in registers or elsewhere in memory stay.
+#[inline]
+pub fn wipe(bytes: &mut [u8])
+    ensures { bytes.new ≡ specs.slice.replicate (length bytes.old) 0 }
+{
+    fill_bytes(bytes, 0);
+    hint::black_box(bytes);
+}

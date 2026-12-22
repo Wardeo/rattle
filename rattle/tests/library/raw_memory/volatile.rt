@@ -1,0 +1,60 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! What `write_volatile` and `slice::wipe` leave in memory. The test in
+//! `compiler/backend/codegen/optimizing/tests/rules` checks that the writes stay in the code.
+
+#![dialect(Rust)]
+
+use std::{ptr, slice};
+
+#[derive(Clone, Copy, Debug)]
+struct Key {
+    id: u8,
+    words: [u64; 3],
+}
+
+struct Loud(u8);
+
+impl Drop for Loud {
+    fn drop(&mut self) {
+        println!("dropped {}", self.0);
+    }
+}
+
+fn wipe_singly(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        unsafe { ptr::write_volatile(&raw mut *byte, 0) };
+    }
+}
+
+fn main() {
+    let mut bytes = [9u8; 5];
+    wipe_singly(&mut bytes[1..4]);
+    println!("{bytes:?}");
+
+    let mut long = [7u8; 300];
+    slice::wipe(&mut long[1..299]);
+    let sum: u32 = long.iter().map(|byte| *byte as u32).sum();
+    println!("{} {} {}", long[0], long[299], sum);
+    slice::wipe(&mut long[..0]);
+    println!("{}", long[0]);
+
+    let mut key = Key { id: 1, words: [2, 3, 4] };
+    let place = &raw mut key;
+    unsafe { place.write_volatile(Key { id: 5, words: [6, 7, 8] }) };
+    println!("{key:?}");
+
+    let mut unit = ();
+    unsafe { ptr::write_volatile(&raw mut unit, ()) };
+
+    // The value that was there isn't dropped.
+    let mut loud = Loud(1);
+    unsafe { ptr::write_volatile(&raw mut loud, Loud(2)) };
+    println!("{}", loud.0);
+
+    let mut word = 5u64;
+    unsafe { ptr::write_volatile(&raw mut word, 6) };
+    let place = &raw mut word;
+    println!("{} {}", unsafe { ptr::read_volatile(place.cast_const()) }, unsafe { place.read_volatile() });
+}

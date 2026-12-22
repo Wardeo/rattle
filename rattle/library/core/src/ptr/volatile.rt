@@ -1,0 +1,75 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reads and writes that an optimizer has to keep apart from others, as where a write clears a secret.
+
+use crate::intrinsics;
+
+/// Moves a value into memory, without dropping what was there, and keeps the write even if nothing
+/// in the program reads it.
+///
+/// The contract is that of `write`: a clause can't say that the machine code has the write. What keeps it
+/// is `black_box`, which may read any memory whose address it could know, so no pass drops the write or
+/// moves it past the call. `compiler/backend/codegen/optimizing/tests/rules` checks the code.
+///
+/// It is for memory, not for a device. The write may be split, or joined with an earlier one that
+/// nothing could read between. It clears one place, and not the copies of the old value that may be in
+/// registers or elsewhere on the stack.
+#[inline]
+pub unsafe fn write_volatile<T>(target: *mut T, value: T)
+    requires* { specs.room_at T-name target }
+    ensures* { specs.value_at T-name target value-model }
+{
+    unsafe { intrinsics::store(target, value) };
+    intrinsics::black_box(target);
+}
+
+/// Moves a value out of memory. It is read from there, even if the program knows what it wrote.
+///
+/// The contract is that of `read`. An optimizer may still drop the read if nothing uses the value, or
+/// split it, so this is no way to reach a device.
+#[inline]
+pub unsafe fn read_volatile<T>(source: *const T) -> T
+    ghost model: { specs.Model }
+    requires* { specs.value_at T-name source model }
+    ensures* { specs.fact (result-model ≡ model) }
+    ensures* { specs.room_at T-name source }
+{
+    intrinsics::black_box(source);
+    unsafe { intrinsics::load(source) }
+}
+
+impl<T> *const T {
+    #[inline]
+    pub unsafe fn read_volatile(self) -> T
+        ghost model: { specs.Model }
+        requires* { specs.value_at T-name self model }
+        ensures* { specs.fact (result-model ≡ model) }
+        ensures* { specs.room_at T-name self }
+    {
+        intrinsics::black_box(self);
+        unsafe { intrinsics::load(self) }
+    }
+}
+
+impl<T> *mut T {
+    #[inline]
+    pub unsafe fn read_volatile(self) -> T
+        ghost model: { specs.Model }
+        requires* { specs.value_at T-name self model }
+        ensures* { specs.fact (result-model ≡ model) }
+        ensures* { specs.room_at T-name self }
+    {
+        intrinsics::black_box(self);
+        unsafe { intrinsics::load(self) }
+    }
+
+    #[inline]
+    pub unsafe fn write_volatile(self, value: T)
+        requires* { specs.room_at T-name self }
+        ensures* { specs.value_at T-name self value-model }
+    {
+        unsafe { intrinsics::store(self, value) };
+        intrinsics::black_box(self);
+    }
+}

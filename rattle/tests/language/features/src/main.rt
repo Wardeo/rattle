@@ -1,0 +1,51 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! The conditions about features that a `.rt` file can have.
+
+#![dialect(Rust)]
+
+struct Speaker;
+
+impl Speaker {
+    #[cfg(feature = "loud")]
+    fn name(&self) -> &'static str {
+        "loud"
+    }
+
+    #[cfg(not(feature = "loud"))]
+    fn name(&self) -> &'static str {
+        missing!()
+    }
+}
+
+#[cfg(feature = "loud")]
+fn volume() -> u8
+    ensures { result ≡ 11 }
+{
+    11
+}
+
+#[cfg(all(feature = "loud", not(any(feature = "quiet", feature = "muted"))))]
+mod combined {
+    pub const IS_KEPT: bool = true;
+}
+
+#[cfg(any(feature = "quiet", feature = "muted"))]
+mod combined {
+    pub const IS_KEPT: bool = missing!();
+}
+
+fn main() {
+    #[cfg(feature = "quiet")]
+    fn step() -> u8 {
+        missing!()
+    }
+    #[cfg(not(feature = "quiet"))]
+    fn step() -> u8 {
+        2
+    }
+
+    println!("{} {} {}", Speaker.name(), volume(), step());
+    println!("{} {}", combined::IS_KEPT, cfg!(feature = "quiet"));
+}

@@ -1,0 +1,46 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! A library whose examples `rattle_doc_test` runs.
+//!
+//! ```
+//! use documented::twice;
+//!
+//! assert_eq!(twice(2), 4);
+//! ```
+
+pub mod plain;
+
+/// Twice the number, wrapping.
+///
+/// A line that starts with `# ` is compiled but not shown, and a block may have its own `main`:
+///
+/// ```rattle
+/// # use documented::twice;
+/// fn main() {
+///     println!("{}", twice(3));
+/// }
+/// ```
+///
+/// ```no_run
+/// panic!("compiled, and not run");
+/// ```
+///
+/// ```should_panic
+/// assert_eq!(documented::twice(1), 3);
+/// ```
+///
+/// ```compile_fail
+/// let wrong: u32 = documented::twice(1);
+/// ```
+///
+/// ```ignore
+/// this isn't compiled
+/// ```
+///
+/// ```text
+/// nor is this
+/// ```
+pub fn twice(number: u8) -> u8 {
+    number.wrapping_mul(2)
+}

@@ -1,0 +1,239 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Five-part identities, `source::model::org::name::hardwareid`: lab, model, person or
+//! business, agent, hardware.
+//!
+//! `source` and `model` are labels that a client claims. They may be used to refuse, never to
+//! grant. An identity is a name, not a permission, and parsing one proves nothing about who
+//! sent it.
+//!
+//! Nothing here allocates. A function that makes text writes it into a buffer of the caller's.
+
+pub mod hardware;
+pub mod hint;
+pub mod sha256;
+pub mod tool_identity;
+
+#[cfg(test)]
+mod tests;
+
+/// The cap on the `source` segment, in bytes.
+pub const SOURCE_MAX_LEN: usize = 24;
+/// The cap on the `model` segment.
+pub const MODEL_MAX_LEN: usize = 48;
+/// The cap on the `org` segment.
+pub const ORG_MAX_LEN: usize = 32;
+/// The cap on the handle in the `name` segment. A `-` and 8 hex follow it.
+pub const HANDLE_MAX_LEN: usize = 32;
+/// The cap on the whole `name` segment.
+pub const NAME_MAX_LEN: usize = 41;
+/// The length of a hardware id: `k` and 32 hex.
+pub const HARDWARE_ID_LEN: usize = 33;
+/// The cap on a whole identity. The caps of the segments add up to 186 with the separators.
+pub const FQN_MAX_LEN: usize = 192;
+
+/// The `source` or `model` that the client didn't send, or sent in a form that doesn't
+/// canonicalise, and the `org` of a connection with no single org.
+pub const UNKNOWN: &str = "unknown";
+/// The hardware id that stands for no hardware key.
+pub const RESERVED_HARDWARE_ID: &str = "k00000000000000000000000000000000";
+/// The separator between segments.
+pub const SEPARATOR: &str = "::";
+
+/// Writes the pieces one after another into `out`, or gives `None` if they don't fit.
+#[never_panics]
+pub(crate) fn concat<'b>(pieces: &[&str], out: &'b mut [u8]) -> Option<&'b str> {
+    let written = {
+        let mut slots = out.iter_mut();
+        let mut written: usize = 0;
+        for piece in pieces {
+            for &byte in piece.as_bytes() {
+                let slot = slots.next()?;
+                *slot = byte;
+                written = written.wrapping_add(1);
+            }
+        }
+        written
+    };
+    core::str::from_utf8(out.get(..written)?).ok()
+}
+
+#[total]
+fn is_slug_end(byte: u8) -> bool {
+    matches!(byte, b'a'..=b'z' | b'0'..=b'9')
+}
+
+#[total]
+pub(crate) fn is_lower_hex(byte: u8) -> bool {
+    matches!(byte, b'0'..=b'9' | b'a'..=b'f')
+}
+
+/// Whether `text` is 1 to `limit` bytes of `[a-z0-9-]`, starting and ending with `[a-z0-9]`.
+#[never_panics]
+pub fn is_slug(text: &str, limit: usize) -> bool
+    ensures fits { result ≡ true → length text.now ≤ limit }
+{
+    let bytes = text.as_bytes();
+    let Some(&first) = bytes.first() else { return false };
+    let Some(&last) = bytes.last() else { return false };
+    if !is_slug_end(first) || !is_slug_end(last) {
+        return false;
+    }
+    for &byte in bytes {
+        if !is_slug_end(byte) && byte != b'-' {
+            return false;
+        }
+    }
+    if text.len() > limit {
+        return false;
+    }
+    true
+}
+
+/// Whether `text` is a `name` segment: a slug handle of at most [`HANDLE_MAX_LEN`], `-`, and 8
+/// lower-case hex.
+#[never_panics]
+pub fn is_name_segment(text: &str) -> bool {
+    let Some((handle, hex)) = text.rsplit_once('-') else { return false };
+    if hex.len() != 8 {
+        return false;
+    }
+    for &byte in hex.as_bytes() {
+        if !is_lower_hex(byte) {
+            return false;
+        }
+    }
+    is_slug(handle, HANDLE_MAX_LEN)
+}
+
+/// Whether `text` is a hardware id: `k` and exactly 32 lower-case hex.
+#[never_panics]
+pub fn is_hardware_id(text: &str) -> bool {
+    if text.len() != HARDWARE_ID_LEN {
+        return false;
+    }
+    let Some((&first, rest)) = text.as_bytes().split_first() else { return false };
+    if first != b'k' {
+        return false;
+    }
+    for &byte in rest {
+        if !is_lower_hex(byte) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A valid identity, borrowed from the text that it was parsed from.
+///
+/// Its fields are private, so every value of this type has passed the checks of
+/// [`Identity::from_segments`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Identity<'a> {
+    source: &'a str,
+    model: &'a str,
+    org: &'a str,
+    name: &'a str,
+    hardware_id: &'a str,
+}
+
+impl<'a> Identity<'a> {
+    /// Puts five segments together, if each is in its grammar.
+    #[never_panics]
+    pub fn from_segments(
+        source: &'a str,
+        model: &'a str,
+        org: &'a str,
+        name: &'a str,
+        hardware_id: &'a str,
+    ) -> Option<Identity<'a>> {
+        let is_valid = is_slug(source, SOURCE_MAX_LEN)
+            && is_slug(model, MODEL_MAX_LEN)
+            && is_slug(org, ORG_MAX_LEN)
+            && is_name_segment(name)
+            && is_hardware_id(hardware_id);
+        // The caps add up to 186 bytes with the separators, so the whole fits `FQN_MAX_LEN`.
+        if is_valid {
+            Some(Identity { source, model, org, name, hardware_id })
+        } else {
+            None
+        }
+    }
+
+    /// Parses exactly five segments, each in its grammar. Nothing is repaired.
+    #[never_panics]
+    pub fn parse(text: &'a str) -> Option<Identity<'a>>
+        ensures capped { (it : _) → result ≡ Some it → length text.now ≤ 192 }
+    {
+        if text.len() > 192 {
+            return None;
+        }
+        // No segment may hold a `:`, so a run of three leaves one that is refused.
+        let mut parts = text.split("::");
+        let source = parts.next()?;
+        let model = parts.next()?;
+        let org = parts.next()?;
+        let name = parts.next()?;
+        let hardware_id = parts.next()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        Identity::from_segments(source, model, org, name, hardware_id)
+    }
+
+    /// The model maker. A label.
+    #[total]
+    pub fn source(&self) -> &'a str {
+        self.source
+    }
+
+    /// The model. A label.
+    #[total]
+    pub fn model(&self) -> &'a str {
+        self.model
+    }
+
+    /// The person or business.
+    #[total]
+    pub fn org(&self) -> &'a str {
+        self.org
+    }
+
+    /// The agent: a handle, `-`, and 8 hex.
+    #[total]
+    pub fn name(&self) -> &'a str {
+        self.name
+    }
+
+    /// `k` and 32 hex.
+    #[total]
+    pub fn hardware_id(&self) -> &'a str {
+        self.hardware_id
+    }
+
+    /// Whether the hardware id is the reserved one, which names no key.
+    #[never_panics]
+    pub fn is_unkeyed(&self) -> bool {
+        self.hardware_id == RESERVED_HARDWARE_ID
+    }
+
+    /// The text form, `source::model::org::name::hardwareid`, written into `out`.
+    #[never_panics]
+    pub fn render<'b>(&self, out: &'b mut [u8; FQN_MAX_LEN]) -> Option<&'b str> {
+        concat(
+            &[
+                self.source,
+                SEPARATOR,
+                self.model,
+                SEPARATOR,
+                self.org,
+                SEPARATOR,
+                self.name,
+                SEPARATOR,
+                self.hardware_id,
+            ],
+            out,
+        )
+    }
+}
