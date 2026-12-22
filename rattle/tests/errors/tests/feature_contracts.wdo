@@ -16,9 +16,6 @@ pub fn volume() -> u8
 }
 
 #[cfg(feature = "loud")]
-mod speaker;
-
-#[cfg(feature = "loud")]
 macro_rules! shout {
     () => {};
 }

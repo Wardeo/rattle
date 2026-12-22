@@ -255,3 +255,23 @@ fn a_new_path_loads_the_crate_again() {
     files.insert(ROOT, b"#[path = \"c.rs\"] mod a;".to_vec());
     assert!(session.read_again(&files, ROOT, 0) == Change::Structure);
 }
+
+/// The file is there, so it is the condition that is refused. A `.rs` file has no contract to lose.
+#[test]
+fn a_feature_leaves_out_no_file_with_contracts() {
+    let refusal = |root: &str, text: &str| {
+        let files = memory(&[(root, text), ("src/speaker.wdo", "")]);
+        let (mut session, pool) = (open(), Pool::new(1));
+        assert!(session.load(&files, root, &pool).is_ok(), "{root}: {text}");
+        match session.interface(&pool) {
+            Ok(_) => String::new(),
+            Err(errors) => format!("{errors:?}"),
+        }
+    };
+
+    let chosen = "#[cfg(feature = \"loud\")] mod speaker;";
+    assert!(refusal("src/lib.wdo", chosen).contains("ContractOfFeature"));
+    assert!(refusal("src/lib.rt", chosen).contains("ContractOfFeature"));
+    assert_eq!(refusal("src/lib.wdo", "mod speaker;"), "");
+    assert_eq!(refusal(ROOT, chosen), "");
+}
