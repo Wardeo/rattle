@@ -1,0 +1,49 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Checks Ed25519 signatures, with outside Rust code.
+//!
+//! **That code is trusted, and not proved.** A program that uses this crate lists `sigcheck` in its `axioms`,
+//! and gets the weaker verdict: it is about the program's MIR and not its executable, and it is void if the
+//! axiom below is false. The axiom says that the wrapper is safe to call at any arguments and that it ends. It
+//! doesn't say what `true` means, so no theorem says that a signature was valid.
+//!
+//! Keep this crate below as little as possible. A program that doesn't use it keeps the full verdict.
+
+ghost { from Rattle.sigcheck.specs.Panics use WrapperMayPanic };
+
+#[cfg(test)]
+mod tests;
+
+// `WrapperMayPanic` is true, so this assumes nothing of panics. It is opaque so that no proof can use it.
+#[rust_path = "sigcheck_wrapper"]
+unsafe extern "Rust" {
+    #[rust_name = "ed25519_verify_strict"]
+    safe fn verify_strict(key: &[u8], message: &[u8], signature: &[u8]) -> bool
+        total_if { ⊤ }
+        panics_only_if { WrapperMayPanic };
+}
+
+/// A key that signed the message that was given to [`check`]. Only `check` makes one, since its field is private.
+///
+/// It doesn't say who holds the key, or which message it was.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Signer {
+    key: [u8; 32],
+}
+
+impl Signer {
+    /// The raw public key.
+    #[total]
+    pub fn key(&self) -> &[u8; 32] {
+        &self.key
+    }
+}
+
+/// The signer, if `signature` is `key`'s signature of `message`.
+///
+/// It is `None` too for a weak key, for a key or signature that isn't in its one canonical form, and if the
+/// outside code panics.
+pub fn check(key: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> Option<Signer> {
+    if verify_strict(key, message, signature) { Some(Signer { key: *key }) } else { None }
+}

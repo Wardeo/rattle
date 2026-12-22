@@ -1,0 +1,31 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! The smallest server that asks for a key proof. It is only built, for its verdict. Its list has a key of
+//! zeros, which is weak, so it would refuse everyone.
+
+use std::io;
+
+use identity_net::{IdentifiedListener, Unkeyed};
+use identity_proof::{Channel, KeyProof, Peer};
+
+#[unconfined]
+fn serve() -> io::Result<u8> {
+    let peers = [Peer { key: [0; 32], org: "example-org", name: "agent-00000000" }];
+    let Some(mut proof) = KeyProof::new(&peers, "listener", "verdict", Channel::Loopback) else {
+        return Ok(1);
+    };
+    let listener = IdentifiedListener::bind("127.0.0.1:0")?;
+    match listener.accept(Unkeyed::Refuse, &mut proof) {
+        Ok(_) => Ok(0),
+        Err(_) => Ok(2),
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    match serve() {
+        Ok(status) => status,
+        Err(_) => 100,
+    }
+}

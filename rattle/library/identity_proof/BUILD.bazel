@@ -1,0 +1,27 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# As in //library/sigcheck, everything here is refused unless a reviewer approves the outside crates. So it is
+# `manual`: `//...` leaves it out, and that is NOT RUN, and not a pass.
+
+rattle_library(
+    name = "identity_proof",
+    tags = ["manual"],
+    deps = [
+        "//library/identity",
+        "//library/identity_net",
+        "//library/sigcheck",
+        "//library/std",
+    ],
+)
+
+rattle_test(
+    name = "identity_proof_test",
+    size = "small",
+    axioms = ["sigcheck"],
+    cc_deps = [],
+    crate = ":identity_proof",
+    tags = ["manual"],
+)

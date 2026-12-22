@@ -1,0 +1,53 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//bazel:rust.bzl", "RUSTC_FLAGS")
+
+# This is the one package that may name an outside crate. Its targets are `manual`, since they are refused
+# unless a reviewer approves those crates in //outside:approvals.json. Nothing here passes by being skipped.
+
+# No unsafe code, and no unstable features.
+FLAGS = RUSTC_FLAGS + [
+    "-Funsafe-code",
+    "-Zallow-features=",
+]
+
+rust_library(
+    name = "sigcheck_wrapper",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    rustc_flags = FLAGS,
+    tags = ["manual"],
+    visibility = ["//library/sigcheck:__pkg__"],
+    deps = ["@outside//ed25519-dalek"],
+)
+
+rust_test(
+    name = "sigcheck_wrapper_test",
+    size = "small",
+    srcs = [
+        "src/lib.rs",
+        "src/tests.rs",
+    ],
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_flags = FLAGS,
+    tags = ["manual"],
+    deps = ["@outside//ed25519-dalek"],
+)
+
+# Signs, and panics, for tests alone. It holds a secret key with no care at all.
+rust_library(
+    name = "sigcheck_test_signer",
+    testonly = True,
+    srcs = ["test_signer/lib.rs"],
+    edition = "2024",
+    rustc_flags = FLAGS,
+    tags = ["manual"],
+    visibility = [
+        "//library/identity_proof/tests/handshake:__pkg__",
+        "//library/sigcheck/tests/stack:__pkg__",
+    ],
+    deps = ["@outside//ed25519-dalek"],
+)

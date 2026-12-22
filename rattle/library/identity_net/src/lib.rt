@@ -65,7 +65,8 @@ impl Claimed {
 /// Decides who a peer is.
 ///
 /// It may talk to the peer first, through [`Handshake`]. Set timeouts there: a peer that says
-/// nothing otherwise holds the caller for ever.
+/// nothing otherwise holds the caller for ever. Turn blocking on too, since they need it and the
+/// caller may have turned it off.
 pub trait Verifier {
     /// Why it refused.
     type Error: Drop;
@@ -117,6 +118,12 @@ impl Handshake<'_> {
     #[unconfined]
     pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
         self.stream.set_write_timeout(timeout)
+    }
+
+    /// Without blocking, a read or a write ignores its timeout and gives `WouldBlock` at once.
+    #[unconfined]
+    pub fn set_nonblocking(&self, is_on: bool) -> io::Result<()> {
+        self.stream.set_nonblocking(is_on)
     }
 }
 

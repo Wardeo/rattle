@@ -1,0 +1,336 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! Checks that a peer holds a listed Ed25519 device key, as a [`Verifier`] for `identity_net`.
+//!
+//! The listener sends random bytes. The peer signs them with random bytes of its own, the listener's name, the
+//! purpose of the connection, its whole identity and its key. [`KeyProof`] accepts it if that key is on the
+//! list, the hardware id is that key's, the org and name are the list's, and the signature is good.
+//!
+//! **It protects nothing that comes after.** Someone between the two can pass the exchange along and then take
+//! the connection over. So use it only where the channel is already protected: on loopback, or in a tunnel
+//! that you name with [`Channel::Tunnel`]. It isn't a stand-in for TLS on a network.
+//!
+//! **The signature check is outside code, which is trusted and not proved.** A program that uses this crate
+//! lists `sigcheck` in its `axioms`, and gets the weaker verdict that `sigcheck` describes.
+//!
+//! `source` and `model` are the peer's own claims, even in a signed identity. Use them to refuse, never to grant.
+//! An accepted identity is still not a permission.
+//!
+//! `IdentifiedListener::accept` runs the check before it returns, so one slow peer holds up the next for as
+//! long as the time limit. To avoid that, accept a plain stream and call `Identified::verify` on a thread.
+//!
+//! **How long a refusal takes tells a peer something.** The outside code runs only for a key, org and name that
+//! are listed together, and that takes longer. So a peer that has a public key and guesses the rest can learn
+//! that they are on the list, with no private key. That lets nobody in, but don't count on the list being secret.
+
+use std::io::ErrorKind;
+use std::net::SocketAddr;
+use std::os::linux;
+use std::time::{Duration, Instant};
+
+use identity::Identity;
+use identity::hardware::HardwareId;
+use identity_net::{Claimed, Handshake, Verifier};
+
+use crate::message::{
+    ANSWER_MAX_LEN, Answer, CHALLENGE_LEN, HEAD_LEN, SIGNED_MAX_LEN, Side, Statement, answer_len, is_name,
+    signed_message, write_challenge,
+};
+
+pub mod message;
+
+#[cfg(test)]
+mod tests;
+
+/// The time that a whole exchange may take, unless [`KeyProof::with_limit`] says otherwise.
+pub const DEFAULT_LIMIT: Duration = Duration::from_secs(10);
+/// The longest time that it can be given.
+pub const LONGEST_LIMIT: Duration = Duration::from_secs(60);
+
+/// What Linux answers if a signal came first.
+const INTERRUPTED: isize = -4;
+
+/// One device that may connect, and who it is.
+///
+/// It has the whole key, since a hardware id is only half of a key's digest. Give each key one entry: only the
+/// first counts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Peer<'a> {
+    /// The raw Ed25519 public key.
+    pub key: [u8; 32],
+    pub org: &'a str,
+    pub name: &'a str,
+}
+
+/// What protects the bytes after the exchange, since this doesn't.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Channel {
+    /// Both ends have to have a loopback address, which is checked.
+    Loopback,
+    /// The caller vouches that the stream runs inside a tunnel that is encrypted and authenticated.
+    /// Nothing checks that.
+    Tunnel,
+}
+
+/// Why a peer was refused. The peer isn't told, and only sees the connection close, and when.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rejected {
+    /// The channel was to be loopback, and isn't.
+    Exposed,
+    /// Linux gave no random bytes.
+    NoRandomness,
+    /// The connection failed, or closed before the answer was whole.
+    Io,
+    /// The exchange took too long, or the clock couldn't be read.
+    TimedOut,
+    /// The answer isn't in the one form that it can have.
+    Malformed,
+    /// The key isn't on the list.
+    NotListed,
+    /// The identity's hardware id isn't the key's.
+    WrongHardwareId,
+    /// The identity's org or name isn't the one that the list gives the key.
+    WrongName,
+    /// The signature isn't the key's, or is of something else: another challenge, listener, purpose, identity or
+    /// side of the connection.
+    BadSignature,
+}
+
+/// Accepts the peers that prove that they hold a listed key, and that made the connection.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyProof<'a> {
+    peers: &'a [Peer<'a>],
+    audience: &'a str,
+    purpose: &'a str,
+    channel: Channel,
+    limit: Duration,
+    side: Side,
+}
+
+impl<'a> KeyProof<'a> {
+    /// `audience` is this listener's name, and `purpose` is what the connection is for. Each peer has to know
+    /// both. Give each listener its own pair, so that an answer to one is no use at another. `None` unless
+    /// each is a slug of at most 64 bytes. An empty list refuses everyone.
+    #[never_panics]
+    pub fn new(peers: &'a [Peer<'a>], audience: &'a str, purpose: &'a str, channel: Channel) -> Option<KeyProof<'a>> {
+        if !is_name(audience) || !is_name(purpose) {
+            return None;
+        }
+        Some(KeyProof { peers, audience, purpose, channel, limit: DEFAULT_LIMIT, side: Side::Connecting })
+    }
+
+    /// Gives the whole exchange another time limit. `None` if it is zero or over [`LONGEST_LIMIT`].
+    #[never_panics]
+    pub fn with_limit(self, limit: Duration) -> Option<KeyProof<'a>> {
+        if limit.is_zero() || limit > LONGEST_LIMIT {
+            return None;
+        }
+        Some(KeyProof { limit, ..self })
+    }
+
+    /// Checks the side that accepted the connection instead, for `Identified::connect`. `audience` is then the
+    /// name of this side, which made it. Without this, such a peer's proof is refused.
+    #[never_panics]
+    pub fn of_listener(self) -> KeyProof<'a> {
+        KeyProof { side: Side::Accepting, ..self }
+    }
+
+    #[never_panics]
+    fn listed(&self, key: &[u8; 32]) -> Option<Peer<'a>> {
+        for peer in self.peers {
+            if peer.key == *key {
+                return Some(*peer);
+            }
+        }
+        None
+    }
+
+    /// Whether the key signed this answer to this challenge.
+    fn is_signed(&self, listener_nonce: &[u8; 32], answer: &Answer<'_>) -> bool {
+        let statement = Statement {
+            side: self.side,
+            listener_nonce,
+            peer_nonce: &answer.peer_nonce,
+            audience: self.audience,
+            purpose: self.purpose,
+            identity: answer.identity,
+            key: &answer.key,
+        };
+        let mut buffer = [0u8; SIGNED_MAX_LEN];
+        let Some(message) = signed_message(&statement, &mut buffer) else { return false };
+        match sigcheck::check(&answer.key, message, &answer.signature) {
+            Some(signer) => *signer.key() == answer.key,
+            None => false,
+        }
+    }
+
+    /// Decides on a whole answer.
+    fn judge(&self, listener_nonce: &[u8; 32], answer: &Answer<'_>) -> Result<(), Rejected> {
+        let Some(identity) = Identity::parse(answer.identity) else { return Err(Rejected::Malformed) };
+        let peer = self.listed(&answer.key);
+
+        let is_listed = peer.is_some();
+        let has_own_id =
+            !identity.is_unkeyed() && identity.hardware_id() == HardwareId::of_key(&answer.key).as_str();
+        let has_listed_name = match peer {
+            Some(peer) => identity.org() == peer.org && identity.name() == peer.name,
+            None => false,
+        };
+        // The outside code runs only for a listed key.
+        let is_signed = is_listed && has_own_id && has_listed_name && self.is_signed(listener_nonce, answer);
+
+        if admits(is_listed, has_own_id, has_listed_name, is_signed) {
+            return Ok(());
+        }
+        Err(if !is_listed {
+            Rejected::NotListed
+        } else if !has_own_id {
+            Rejected::WrongHardwareId
+        } else if !has_listed_name {
+            Rejected::WrongName
+        } else {
+            Rejected::BadSignature
+        })
+    }
+
+    #[unconfined]
+    fn is_channel_allowed(&self, peer: &Handshake<'_>) -> bool {
+        match self.channel {
+            Channel::Tunnel => true,
+            Channel::Loopback => match (peer.local_addr(), peer.peer_addr()) {
+                (Ok(local), Ok(remote)) => are_loopback(local, remote),
+                _ => false,
+            },
+        }
+    }
+}
+
+/// Whether a peer may pass. Every check has to have held.
+#[total]
+fn admits(is_listed: bool, has_own_id: bool, has_listed_name: bool, is_signed: bool) -> bool
+    ensures needs_listing { result ≡ true → is_listed ≡ true }
+    ensures needs_own_id { result ≡ true → has_own_id ≡ true }
+    ensures needs_listed_name { result ≡ true → has_listed_name ≡ true }
+    ensures needs_signature { result ≡ true → is_signed ≡ true }
+{
+    is_listed && has_own_id && has_listed_name && is_signed
+}
+
+fn are_loopback(local: SocketAddr, remote: SocketAddr) -> bool {
+    local.ip().is_loopback() && remote.ip().is_loopback()
+}
+
+impl Verifier for KeyProof<'_> {
+    type Error = Rejected;
+
+    /// The challenge is new on each call, and is forgotten when it returns. So an answer counts once at most.
+    ///
+    /// On success, it leaves the stream blocking and with no timeouts, whatever it had before. Until it returns,
+    /// don't change either through another descriptor of the same socket.
+    #[unconfined]
+    fn verify(&mut self, peer: &mut Handshake<'_>) -> Result<Claimed, Rejected> {
+        if !self.is_channel_allowed(peer) {
+            return Err(Rejected::Exposed);
+        }
+        let Some(deadline) = deadline_after(self.limit) else { return Err(Rejected::TimedOut) };
+        let Some(nonce) = random_nonce() else { return Err(Rejected::NoRandomness) };
+
+        // Otherwise reads ignore the time limit, and a silent peer would keep `fill` spinning until then.
+        if peer.set_nonblocking(false).is_err() {
+            return Err(Rejected::Io);
+        }
+        send_challenge(peer, &nonce, deadline)?;
+        let mut buffer = [0u8; ANSWER_MAX_LEN];
+        let answer = read_answer(peer, &mut buffer, deadline)?;
+        self.judge(&nonce, &answer)?;
+
+        if time_left(deadline).is_none() {
+            return Err(Rejected::TimedOut);
+        }
+        if peer.set_read_timeout(None).is_err() || peer.set_write_timeout(None).is_err() {
+            return Err(Rejected::Io);
+        }
+        Ok(Claimed::new(answer.identity.as_bytes()))
+    }
+}
+
+/// `None` if Linux gives any fewer. There is no weaker source to fall back on.
+#[unconfined]
+fn random_nonce() -> Option<[u8; 32]> {
+    // Linux gives up to 256 bytes whole. A few tries are for signals.
+    for _ in 0..16 {
+        let mut nonce = [0u8; 32];
+        match linux::getrandom(&mut nonce, 0) {
+            32 => return Some(nonce),
+            INTERRUPTED => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+#[unconfined]
+fn deadline_after(limit: Duration) -> Option<Instant> {
+    Instant::try_now().ok()?.checked_add(limit)
+}
+
+/// `None` once the time is up, and if the clock can't be read.
+#[unconfined]
+fn time_left(deadline: Instant) -> Option<Duration> {
+    let left = deadline.checked_duration_since(Instant::try_now().ok()?)?;
+    if left.is_zero() { None } else { Some(left) }
+}
+
+#[unconfined]
+fn send_challenge(peer: &mut Handshake<'_>, nonce: &[u8; 32], deadline: Instant) -> Result<(), Rejected> {
+    let mut buffer = [0u8; CHALLENGE_LEN];
+    let Some(challenge) = write_challenge(nonce, &mut buffer) else { return Err(Rejected::Malformed) };
+    let Some(left) = time_left(deadline) else { return Err(Rejected::TimedOut) };
+    if peer.set_write_timeout(Some(left)).is_err() {
+        return Err(Rejected::Io);
+    }
+    // It is far smaller than a socket's buffer, so it doesn't wait for the peer.
+    match peer.write_all(challenge) {
+        Ok(()) => Ok(()),
+        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => Err(Rejected::TimedOut),
+        Err(_) => Err(Rejected::Io),
+    }
+}
+
+/// Reads no byte past the answer, since those belong to the caller.
+#[unconfined]
+fn read_answer<'b>(
+    peer: &mut Handshake<'_>,
+    buffer: &'b mut [u8; ANSWER_MAX_LEN],
+    deadline: Instant,
+) -> Result<Answer<'b>, Rejected> {
+    let Some(head) = buffer.get_mut(..HEAD_LEN) else { return Err(Rejected::Malformed) };
+    fill(peer, head, deadline)?;
+    let Some(len) = answer_len(head) else { return Err(Rejected::Malformed) };
+    let Some(rest) = buffer.get_mut(HEAD_LEN..len) else { return Err(Rejected::Malformed) };
+    fill(peer, rest, deadline)?;
+    buffer.get(..len).and_then(|whole| Answer::read(whole)).ok_or(Rejected::Malformed)
+}
+
+/// One deadline covers every read, so sending a byte at a time gains nothing.
+#[unconfined]
+fn fill(peer: &mut Handshake<'_>, buffer: &mut [u8], deadline: Instant) -> Result<(), Rejected> {
+    let mut filled: usize = 0;
+    while filled < buffer.len() {
+        let Some(left) = time_left(deadline) else { return Err(Rejected::TimedOut) };
+        if peer.set_read_timeout(Some(left)).is_err() {
+            return Err(Rejected::Io);
+        }
+        let Some(rest) = buffer.get_mut(filled..) else { return Err(Rejected::Io) };
+        match peer.read(rest) {
+            Ok(0) => return Err(Rejected::Io),
+            Ok(count) => filled = filled.saturating_add(count),
+            // The loop looks at the clock again.
+            Err(error)
+                if matches!(error.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => return Err(Rejected::Io),
+        }
+    }
+    Ok(())
+}

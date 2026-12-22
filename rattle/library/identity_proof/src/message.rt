@@ -1,0 +1,225 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! The bytes that the two sides send, and the bytes that a peer signs.
+//!
+//! ```text
+//! listener sends   "wid-chl1"  listener's 32 random bytes
+//! peer sends       "wid-ans1"  length, identity  key (32)  peer's 32 random bytes  signature (64)
+//! peer signs       "wardeo identity proof 1\0"  side  listener's bytes  peer's bytes
+//!                  length, audience  length, purpose  length, identity  length, key
+//! ```
+//!
+//! Each length is one byte. The audience is the listener's name, and the purpose is what the connection is for.
+//! The peer has to know both itself: the listener doesn't send them, so a false one can't choose them.
+//!
+//! The side is one byte, and is 1 here: whoever signs made the connection. If the listener proves itself instead,
+//! the two swap parts above, and it signs a 2. So no answer that one side gives can pass for the other's.
+
+use identity::{FQN_MAX_LEN, is_slug};
+
+/// The first bytes of what is signed. No other use of the key may sign bytes that start like this.
+pub const LABEL: &[u8] = b"wardeo identity proof 1\0";
+
+const CHALLENGE_LABEL: &[u8] = b"wid-chl1";
+const ANSWER_LABEL: &[u8] = b"wid-ans1";
+
+/// The cap on an audience or a purpose, in bytes. Each is a slug, as in an identity.
+pub const NAME_MAX: usize = 64;
+
+/// The length of a challenge.
+pub const CHALLENGE_LEN: usize = 40;
+/// The label and the length of the identity.
+pub(crate) const HEAD_LEN: usize = 9;
+/// What follows the identity: the key, the peer's random bytes and the signature.
+const TAIL_LEN: usize = 128;
+/// The cap on an answer.
+pub const ANSWER_MAX_LEN: usize = 329;
+/// The cap on what is signed.
+pub const SIGNED_MAX_LEN: usize = 445;
+
+/// Which side of a connection proves itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    /// The one that made the connection.
+    Connecting,
+    /// The one that accepted it.
+    Accepting,
+}
+
+impl Side {
+    /// The byte that is signed.
+    #[never_panics]
+    fn byte(self) -> u8 {
+        match self {
+            Side::Connecting => 1,
+            Side::Accepting => 2,
+        }
+    }
+}
+
+/// What a peer states, and signs.
+#[derive(Clone, Copy, Debug)]
+pub struct Statement<'a> {
+    /// The side that signs. Always give your own, and never one that the other side names.
+    pub side: Side,
+    /// The random bytes that the listener sent.
+    pub listener_nonce: &'a [u8; 32],
+    /// The peer's own random bytes, new for each answer.
+    pub peer_nonce: &'a [u8; 32],
+    /// The listener's name.
+    pub audience: &'a str,
+    /// What the connection is for.
+    pub purpose: &'a str,
+    /// The peer's whole identity, as text.
+    pub identity: &'a str,
+    /// The peer's raw Ed25519 public key.
+    pub key: &'a [u8; 32],
+}
+
+/// An answer that is whole, and in which nothing is checked yet.
+#[derive(Clone, Copy, Debug)]
+pub struct Answer<'a> {
+    pub identity: &'a str,
+    pub key: [u8; 32],
+    pub peer_nonce: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+/// Writes the pieces one after another into `out`, or gives `None` if they don't fit.
+#[never_panics]
+fn join<'b>(pieces: &[&[u8]], out: &'b mut [u8]) -> Option<&'b [u8]> {
+    let written = {
+        let mut slots = out.iter_mut();
+        let mut written: usize = 0;
+        for piece in pieces {
+            for &byte in *piece {
+                let slot = slots.next()?;
+                *slot = byte;
+                written = written.wrapping_add(1);
+            }
+        }
+        written
+    };
+    out.get(..written)
+}
+
+/// Copies `from` into `to`, if they are equally long.
+#[never_panics]
+fn copy(from: &[u8], to: &mut [u8]) -> Option<()> {
+    if from.len() != to.len() {
+        return None;
+    }
+    let mut bytes = from.iter();
+    for slot in to.iter_mut() {
+        *slot = *bytes.next()?;
+    }
+    Some(())
+}
+
+/// The byte that states a length, if that is from 1 to `limit`.
+#[never_panics]
+fn length_byte(text: &str, limit: usize) -> Option<[u8; 1]> {
+    if text.is_empty() || text.len() > limit {
+        return None;
+    }
+    Some([u8::try_from(text.len()).ok()?])
+}
+
+/// Whether this can be an audience or a purpose.
+#[never_panics]
+pub(crate) fn is_name(text: &str) -> bool {
+    is_slug(text, NAME_MAX)
+}
+
+/// Writes what a peer signs. It signs exactly these bytes.
+#[never_panics]
+pub fn signed_message<'b>(statement: &Statement<'_>, out: &'b mut [u8; SIGNED_MAX_LEN]) -> Option<&'b [u8]> {
+    if !is_name(statement.audience) || !is_name(statement.purpose) {
+        return None;
+    }
+    let side = [statement.side.byte()];
+    let audience_len = length_byte(statement.audience, NAME_MAX)?;
+    let purpose_len = length_byte(statement.purpose, NAME_MAX)?;
+    let identity_len = length_byte(statement.identity, FQN_MAX_LEN)?;
+    join(
+        &[
+            LABEL,
+            &side,
+            statement.listener_nonce,
+            statement.peer_nonce,
+            &audience_len,
+            statement.audience.as_bytes(),
+            &purpose_len,
+            statement.purpose.as_bytes(),
+            &identity_len,
+            statement.identity.as_bytes(),
+            &[32],
+            statement.key,
+        ],
+        out,
+    )
+}
+
+/// Writes a challenge.
+#[never_panics]
+pub(crate) fn write_challenge<'b>(nonce: &[u8; 32], out: &'b mut [u8; CHALLENGE_LEN]) -> Option<&'b [u8]> {
+    join(&[CHALLENGE_LABEL, nonce], out)
+}
+
+/// The listener's random bytes in a challenge. For a client.
+#[never_panics]
+pub fn read_challenge(challenge: &[u8; CHALLENGE_LEN]) -> Option<[u8; 32]> {
+    let rest = challenge.strip_prefix(CHALLENGE_LABEL)?;
+    let mut nonce = [0u8; 32];
+    copy(rest, &mut nonce)?;
+    Some(nonce)
+}
+
+impl<'a> Answer<'a> {
+    /// Writes an answer. For a client.
+    #[never_panics]
+    pub fn write<'b>(&self, out: &'b mut [u8; ANSWER_MAX_LEN]) -> Option<&'b [u8]> {
+        let identity_len = length_byte(self.identity, FQN_MAX_LEN)?;
+        join(
+            &[
+                ANSWER_LABEL,
+                &identity_len,
+                self.identity.as_bytes(),
+                &self.key,
+                &self.peer_nonce,
+                &self.signature,
+            ],
+            out,
+        )
+    }
+
+    /// Reads one whole answer. One that is cut off, or has anything after its end, is refused.
+    #[never_panics]
+    pub fn read(answer: &'a [u8]) -> Option<Answer<'a>> {
+        if answer.len() != answer_len(answer.get(..HEAD_LEN)?)? {
+            return None;
+        }
+        // What is left over is the identity, since the other parts have fixed lengths.
+        let tail_start = answer.len().checked_sub(TAIL_LEN)?;
+        let identity = core::str::from_utf8(answer.get(HEAD_LEN..tail_start)?).ok()?;
+        let tail = answer.get(tail_start..)?;
+
+        let (mut key, mut peer_nonce, mut signature) = ([0u8; 32], [0u8; 32], [0u8; 64]);
+        copy(tail.get(..32)?, &mut key)?;
+        copy(tail.get(32..64)?, &mut peer_nonce)?;
+        copy(tail.get(64..)?, &mut signature)?;
+        Some(Answer { identity, key, peer_nonce, signature })
+    }
+}
+
+/// The length of a whole answer, from its first [`HEAD_LEN`] bytes. It is never over [`ANSWER_MAX_LEN`].
+#[never_panics]
+pub(crate) fn answer_len(head: &[u8]) -> Option<usize> {
+    let [identity_len] = head.strip_prefix(ANSWER_LABEL)? else { return None };
+    let identity_len = usize::from(*identity_len);
+    if identity_len == 0 || identity_len > FQN_MAX_LEN {
+        return None;
+    }
+    HEAD_LEN.checked_add(identity_len)?.checked_add(TAIL_LEN)
+}

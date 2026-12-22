@@ -1,0 +1,59 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! The call through the wrapper. The wrapper's own tests, in Rust, have the harder signatures.
+
+use crate::check;
+
+// RFC 8032, section 7.1, tests 2 and 3.
+const KEY_2: &str = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
+const SIGNATURE_2: &str = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00";
+const KEY_3: &str = "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025";
+const SIGNATURE_3: &str = "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a";
+
+fn nibble(digit: u8) -> u8 {
+    if digit < b'a' { digit.wrapping_sub(b'0') } else { digit.wrapping_sub(b'a').wrapping_add(10) }
+}
+
+fn decode<const N: usize>(hex: &str) -> [u8; N] {
+    let mut out = [0u8; N];
+    let mut digits = hex.as_bytes().iter();
+    for slot in out.iter_mut() {
+        let &high = digits.next().unwrap();
+        let &low = digits.next().unwrap();
+        *slot = (nibble(high) << 4) | nibble(low);
+    }
+    assert!(digits.next().is_none());
+    out
+}
+
+#[test]
+fn accepts_published_signatures() {
+    let key = decode::<32>(KEY_2);
+    let signer = check(&key, &[0x72], &decode::<64>(SIGNATURE_2)).unwrap();
+    assert!(signer.key() == &key);
+    assert!(check(&decode::<32>(KEY_3), &[0xaf, 0x82], &decode::<64>(SIGNATURE_3)).is_some());
+}
+
+#[test]
+fn refuses_another_key_message_or_signature() {
+    let key = decode::<32>(KEY_2);
+    let signature = decode::<64>(SIGNATURE_2);
+    assert!(check(&decode::<32>(KEY_3), &[0x72], &signature).is_none());
+    assert!(check(&key, &[0x73], &signature).is_none());
+    assert!(check(&key, &[], &signature).is_none());
+    assert!(check(&key, &[0x72, 0], &signature).is_none());
+    assert!(check(&key, &[0x72], &decode::<64>(SIGNATURE_3)).is_none());
+    assert!(check(&key, &[0x72], &[0; 64]).is_none());
+    assert!(check(&[0xff; 32], &[0x72], &signature).is_none());
+}
+
+/// With the identity point as the key, this signature would hold for every message.
+#[test]
+fn refuses_a_weak_key() {
+    let key = decode::<32>("0100000000000000000000000000000000000000000000000000000000000000");
+    let signature = decode::<64>(
+        "58666666666666666666666666666666666666666666666666666666666666660100000000000000000000000000000000000000000000000000000000000000",
+    );
+    assert!(check(&key, b"anything", &signature).is_none());
+}

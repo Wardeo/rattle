@@ -57,6 +57,33 @@ antt_src = use_repo_rule("//bazel:antt_src.bzl", "antt_src")
 
 antt_src(name = "antt_src")
 
+# The crates from crates.io that wrappers may use, once a person has approved each.
+outside_crates = use_repo_rule("//bazel:outside_crates.bzl", "outside_crates")
+
+outside_crates(name = "outside")
+
+# Each of these must be refused, as outside/tests/refusals.sh checks.
+own_build_file = use_repo_rule("//outside/tests:canary.bzl", "own_build_file")
+
+own_build_file(
+    name = "outside_own_build_file",
+    dev_dependency = True,
+)
+
+unapproved = use_repo_rule("//outside/tests:canary.bzl", "unapproved")
+
+unapproved(
+    name = "outside_unapproved",
+    dev_dependency = True,
+)
+
+wrong_checksum = use_repo_rule("//outside/tests:canary.bzl", "wrong_checksum")
+
+wrong_checksum(
+    name = "outside_wrong_checksum",
+    dev_dependency = True,
+)
+
 call_table = use_repo_rule("//logic/linux/table:call_table.bzl", "call_table")
 
 call_table(name = "call_table")

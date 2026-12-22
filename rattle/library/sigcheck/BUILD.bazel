@@ -1,0 +1,35 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load("//bazel:rules.bzl", "rattle_compile_fail_test", "rattle_library", "rattle_test")
+
+# Everything here needs outside crates, and is refused unless a reviewer approves them in //outside:approvals.json.
+# So it is `manual`: `//...` leaves it out, and that is NOT RUN, and not a pass.
+
+rattle_library(
+    name = "sigcheck",
+    rust_deps = ["//library/sigcheck/wrapper:sigcheck_wrapper"],
+    tags = ["manual"],
+    visibility = [
+        "//library/identity_proof:__subpackages__",
+        "//library/sigcheck/tests:__subpackages__",
+    ],
+)
+
+rattle_test(
+    name = "sigcheck_test",
+    size = "small",
+    axioms = ["sigcheck"],
+    cc_deps = [],
+    crate = ":sigcheck",
+    tags = ["manual"],
+)
+
+# Code outside the crate can't make a `Signer` itself.
+rattle_compile_fail_test(
+    name = "forged_signer_test",
+    expected_errors = ["private"],
+    root = "refused/forged.rt",
+    tags = ["manual"],
+    deps = [":sigcheck"],
+)
