@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # AnTT. Workspace root.
 # Start at README.md (one screen); everything longer is under docs/.
@@ -38,7 +39,7 @@ mimalloc = { version = "0.1.52", features = ["no_thp"] }
 # serde_json: the language server's wire format (docs/tooling.md, "Dependencies") — LSP is
 # JSON-RPC — the `antt report`/`antt info --json` output, and the surface front end's reader
 # of the project file `antt-project.json` (docs/packaging.md §3.3); never a kernel.
-serde_json = "1.0.150"
+serde_json = "1.0.157"
 # num-bigint: the arbitrary-precision integers behind the `nat` native extension.
 # In crates/antt-native and kernels/judge, which has the extensions built in
 # (docs/kernel/judge.md), and in antt-proved-wide, antt-values and antt-tactics; never antt-terms, which sees a natural as opaque bytes.
