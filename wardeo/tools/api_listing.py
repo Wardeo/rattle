@@ -4,11 +4,11 @@
 Usage: api_listing.py <rattle-dir> > API.md
 
 Why: the guide and reference describe the language, not the library. A model given
-only those docs (Savant, Dec 2026) reported `std::error::Error`, `env!`,
+only those docs reported `std::error::Error`, `env!`,
 `include_str!` and others as missing when the library or the expander has them.
 This listing is generated from the source, so it cannot drift from it.
 
-For every public item in library/*/src/**/*.rt it prints the one-line signature,
+For every public item in library/*/src/**/*.rt and *.wdo it prints the one-line signature,
 marked [contract] when `requires`/`ensures` sit between the signature and the body,
 then the macros: library `macro_rules!`, and the compiler's built-in and eager ones.
 """
@@ -47,7 +47,7 @@ def main():
            "Source: the `rattle/` folder of this repository. Public items per file; [contract] marks a `requires`/`ensures`.", ""]
     total = 0
     for crate in sorted(p for p in lib.iterdir() if (p / "src").is_dir()):
-        files = sorted((crate / "src").rglob("*.rt"))
+        files = sorted(f for f in (crate / "src").rglob("*") if f.suffix in (".rt", ".wdo"))
         if not files:
             continue
         out += [f"## {crate.name}", ""]

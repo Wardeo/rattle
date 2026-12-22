@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # Checks that no step but the verdict writes an executable, unless it is given --unproved.
 set -euo pipefail
@@ -79,6 +80,42 @@ for option in app/other.txt app/. app/outside/shared.txt core/shared.txt; do
     refuses "$message" build --unproved --include-file $option "${outside[@]}"
 done
 step build app --unproved --include-file app/./outside/..//shared.txt "${outside[@]}"
+[[ -x app.build ]]
+rm app.build
+
+# A `.rt` file and a `.wdo` one mean the same, so a crate may mix them, but no module may have both.
+mkdir -p mixed/part
+echo 'mod part; fn main() -> u8 { part::get() }' > mixed/main.wdo
+echo 'pub fn get() -> u8 { 7 }' > mixed/part.rt
+mixed=("core=$core" app=mixed/main.wdo,core)
+for second in part.wdo part.rs part/mod.rs; do
+    cp mixed/part.rt mixed/$second
+    refuses "the module in mixed/part.rt has a second file, mixed/$second; remove one" build --unproved "${mixed[@]}"
+    rm mixed/$second
+done
+for second in main.rt main.rs; do
+    cp mixed/main.wdo mixed/$second
+    refuses "the module in mixed/main.wdo has a second file, mixed/$second; remove one" build --unproved "${mixed[@]}"
+    rm mixed/$second
+done
+step build app --unproved "${mixed[@]}"
+status=0
+./app.build || status=$?
+[[ $status = 7 ]]
+rm app.build
+
+mv mixed/main.wdo mixed/main.rt
+mv mixed/part.rt mixed/part.wdo
+step build app --unproved "core=$core" app=mixed/main.rt,core
+[[ -x app.build ]]
+rm app.build
+
+# A macro may declare the module too, and then only its expansion says so.
+echo 'macro_rules! declare { () => { mod part; }; } declare!(); fn main() -> u8 { part::get() }' > mixed/declares.rs
+cp mixed/part.wdo mixed/part.rs
+refuses 'the module in mixed/part.wdo has a second file, mixed/part.rs; remove one' build --unproved "core=$core" app=mixed/declares.rs,core
+rm mixed/part.wdo
+step build app --unproved "core=$core" app=mixed/declares.rs,core
 [[ -x app.build ]]
 rm app.build
 

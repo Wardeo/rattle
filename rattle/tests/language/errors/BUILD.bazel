@@ -1,15 +1,16 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 load("//tests:defs.bzl", "errors_test")
 
 [
     errors_test(
-        name = src.removesuffix(".rt") + "_test",
+        name = src.rpartition(".")[0] + "_test",
         size = "small",
         src = src,
-        expected = src.removesuffix(".rt") + ".stderr",
+        expected = src.rpartition(".")[0] + ".stderr",
         deps = ["//library/core"],
     )
-    for src in glob(["*.rt"])
+    for src in glob(["*.rt"]) + glob(["*.wdo"], allow_empty = True)
 ]

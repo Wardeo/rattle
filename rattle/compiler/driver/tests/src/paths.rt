@@ -1,7 +1,8 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
-//! What a `#[path]` may not lead to.
+//! Which files may be a module's, and what a `#[path]` may not lead to.
 
 use driver::{Change, Session};
 use engine::Mode;
@@ -31,7 +32,11 @@ fn memory(files: &[(&str, &str)]) -> Memory {
 }
 
 fn load_error(files: &[(&str, &str)]) -> String {
-    match open().load(&memory(files), ROOT, &Pool::new(1)) {
+    load_error_from(ROOT, files)
+}
+
+fn load_error_from(root: &str, files: &[(&str, &str)]) -> String {
+    match open().load(&memory(files), root, &Pool::new(1)) {
         Ok(()) => String::new(),
         Err((_, error)) => format!("{error:?}"),
     }
@@ -74,6 +79,111 @@ fn a_path_leads_to_no_contract() {
         load_error(&[(ROOT, inline), ("src/b/d.rt", "")]),
         "PathToContracts"
     );
+}
+
+/// A `.wdo` file can have contracts as a `.rt` one can.
+#[test]
+fn a_path_leads_to_no_wdo_file() {
+    let chosen = "#[cfg_attr(unix, path = \"b.wdo\")] mod a;";
+    assert_eq!(
+        load_error(&[(ROOT, chosen), ("src/b.wdo", "")]),
+        "PathToContracts"
+    );
+
+    let below = [
+        (ROOT, "#[path = \"b/c.rs\"] mod a;"),
+        ("src/b/c.rs", "mod d;"),
+        ("src/b/d.wdo", ""),
+    ];
+    assert_eq!(load_error(&below), "PathToContracts");
+}
+
+#[test]
+fn rt_and_wdo_files_mix() {
+    let paths = |root: &str, files: &[(&str, &str)]| {
+        let mut session = open();
+        assert!(session.load(&memory(files), root, &Pool::new(1)).is_ok());
+        let mut found = Vec::new();
+        for module in session.modules() {
+            found.push(String::from(module.path()));
+        }
+        found.join(" ")
+    };
+
+    let new = [
+        ("src/lib.wdo", "mod a; mod b;"),
+        ("src/a.rt", ""),
+        ("src/b.wdo", ""),
+    ];
+    assert_eq!(paths("src/lib.wdo", &new), "src/lib.wdo src/a.rt src/b.wdo");
+
+    let old = [
+        ("src/lib.rt", "mod a;"),
+        ("src/a.wdo", "mod b;"),
+        ("src/a/b.rt", ""),
+    ];
+    assert_eq!(paths("src/lib.rt", &old), "src/lib.rt src/a.wdo src/a/b.rt");
+}
+
+#[test]
+fn a_module_has_one_file() {
+    let names = ["src/a.rt", "src/a.wdo", "src/a.rs", "src/a/mod.rs"];
+    for (position, one) in names.iter().enumerate() {
+        for other in &names[position + 1..] {
+            let files = memory(&[("src/lib.rt", "mod a;"), (*one, ""), (*other, "")]);
+            match open().load(&files, "src/lib.rt", &Pool::new(1)) {
+                Err((path, driver::LoadError::TwoFiles(second))) => {
+                    assert_eq!(path.as_str(), *one);
+                    assert_eq!(second.as_str(), *other);
+                }
+                _ => panic!("{one} and {other} should be refused"),
+            }
+        }
+    }
+}
+
+/// A `#[path]` names its file, so one with another ending beside that isn't the module's, and isn't read.
+#[test]
+fn a_named_file_has_no_rivals() {
+    for beside in ["src/inner.rt", "src/inner.wdo"] {
+        let files = memory(&[
+            (ROOT, "#[path = \"inner.rs\"] mod inner;"),
+            ("src/inner.rs", ""),
+            (beside, "fn ("),
+        ]);
+        let mut session = open();
+        assert!(session.load(&files, ROOT, &Pool::new(1)).is_ok());
+        assert_eq!(session.modules()[1].path(), "src/inner.rs");
+        assert!(session.modules()[1].rival_paths().is_empty());
+        assert!(session.is_in_place(&files, 1));
+    }
+}
+
+/// A build names its root, so a `.rt` one may be beside a `.rs` one, but neither beside a `.wdo` one.
+#[test]
+fn a_root_has_one_file() {
+    let both = |root: &str, other: &str| load_error_from(root, &[(root, ""), (other, "")]);
+    assert_eq!(both("src/lib.wdo", "src/lib.rt"), "TwoFiles(\"src/lib.rt\")");
+    assert_eq!(both("src/lib.wdo", "src/lib.rs"), "TwoFiles(\"src/lib.rs\")");
+    assert_eq!(both("src/lib.rt", "src/lib.wdo"), "TwoFiles(\"src/lib.wdo\")");
+    assert_eq!(both("src/lib.rs", "src/lib.wdo"), "TwoFiles(\"src/lib.wdo\")");
+    assert_eq!(both("src/lib.rt", "src/lib.rs"), "");
+    assert_eq!(both("src/lib.wdo", "src/main.rt"), "");
+}
+
+#[test]
+fn a_new_second_file_is_noticed() {
+    let mut files = memory(&[("src/lib.rt", "mod a;"), ("src/a.rt", "")]);
+    let mut session = open();
+    assert!(session.load(&files, "src/lib.rt", &Pool::new(1)).is_ok());
+    assert!(session.is_in_place(&files, 0) && session.is_in_place(&files, 1));
+
+    files.insert("src/a.wdo", Vec::new());
+    assert!(session.is_in_place(&files, 0) && !session.is_in_place(&files, 1));
+
+    files.insert("src/lib.wdo", Vec::new());
+    assert!(!session.is_in_place(&files, 0));
+    assert!(session.read_again(&files, "src/lib.rt", 0) == Change::Structure);
 }
 
 #[test]

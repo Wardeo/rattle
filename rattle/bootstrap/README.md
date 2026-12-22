@@ -1,5 +1,7 @@
 # Bootstrapping
 
+Modified by Wardeo, 2026-12-21.
+
 The Rattle compiler is written in Rattle, so something else has to compile it first. We use AnTT for this, which means that you can build the whole toolchain from source without a prebuilt Rattle binary. See [building from source](../README.md#building-from-source) for the commands.
 
 ## Stages
@@ -16,6 +18,8 @@ The Rattle compiler is written in Rattle, so something else has to compile it fi
 | 5 | Stage 4 | Another O3 build, which must match stage 4 byte for byte |
 
 For stage 1, AnTT runs a small Rattle compiler that is itself written in AnTT. [The reference front end](../reference/README.md) lowers source to MIR, and a simple backend in `backend/` turns that MIR into an executable. This backend is verified against [the same theorem](../compiler/backend/refinement/README.md) as the main compiler, and AnTT checks its proof directly. That theorem assumes that the reference's MIR never faults, which we don't prove.
+
+No crate of stage 1 may have a `.wdo` file yet. `./bootstrap.sh build/rattle` builds that stage with the compiler that you give it, and one from before this fork read that ending wouldn't find the file. So Wardeo's own modules of `core` end in `.rt`.
 
 ## Rechecking proofs
 

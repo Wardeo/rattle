@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 """reach.py OUT FOLDER...: deletes OUT/src and writes there the modules of this library that the .antt and .rt files in those folders import, directly or not.
 
@@ -72,7 +73,7 @@ def main(out, *folders):
         f
         for d in folders
         for f in Path(d).rglob("*")
-        if f.suffix in (".antt", ".rt") and f.is_file()
+        if f.suffix in (".antt", ".rt", ".wdo") and f.is_file()
     ]
     kept = {SRC / "Lib.antt"}
     while todo:
@@ -86,7 +87,7 @@ def main(out, *folders):
             kept |= new
     if len(kept) == 1:
         sys.exit(
-            "reach.py: no .antt or .rt file in those folders imports mathlib, so nothing was changed"
+            "reach.py: no .antt, .rt or .wdo file in those folders imports mathlib, so nothing was changed"
         )
     if not out.is_symlink() and any(
         not (SRC / f.relative_to(out)).exists() for f in out.rglob("*")

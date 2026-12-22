@@ -1,0 +1,11 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+//! A `.wdo` root, with a submodule of each ending.
+
+mod newer;
+mod older;
+
+fn main() -> u8 {
+    if newer::is_there() && older::is_there() { 7 } else { 1 }
+}

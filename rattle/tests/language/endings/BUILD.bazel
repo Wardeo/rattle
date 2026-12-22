@@ -1,0 +1,7 @@
+# Copyright 2026 Wardeo
+# SPDX-License-Identifier: Apache-2.0
+
+load(":defs.bzl", "check_two_files")
+
+# It runs as this package loads, so any build of it fails if the check is wrong.
+check_two_files()

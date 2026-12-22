@@ -27,5 +27,5 @@ USER 65532:65532
 ENTRYPOINT ["/home/nonroot/venv/bin/python", "/opt/security/intel_scan.py", "--intel", "/opt/security/intel"]
 CMD ["/scan"]
 LABEL org.opencontainers.image.source="https://github.com/Wardeo/rattle" \
-      org.opencontainers.image.description="LOLDrivers + LOLRMM checks for the Wardeo Rattle fork" \
+      org.opencontainers.image.description="LOLDrivers + LOLRMM checks for the Wardeo language, Wardeo's fork of Anthropic's Rattle. Not affiliated with or endorsed by Anthropic." \
       org.opencontainers.image.licenses="Apache-2.0"

@@ -1,29 +1,37 @@
-# Rattle
+# The Wardeo language
 
-Research preview. Not maintained and not accepting contributions.
+**This is Wardeo's fork of Anthropic's [Rattle](https://github.com/anthropics/rattle). It is not affiliated with or endorsed by Anthropic.** [`wardeo/README.md`](wardeo/README.md) says what the fork adds. This page was modified by Wardeo, 2026-12-21.
+
+The language is called Wardeo, after the company that makes this fork. New source files end in `.wdo`. Those from upstream keep `.rt`, which means the same. The compiler's command, its crates, the Bazel module and the folders are still named `rattle`, and most of the documentation is upstream's. Where that says Rattle, it means this language and its tools.
+
+Upstream calls Rattle a research preview, which is not maintained and not accepting contributions.
+
+**Status of this fork: NOT RUN.** Nothing with the fork's changes has been compiled, proved, tested or bootstrapped yet. Whatever this page says about verification, proofs or speed is upstream's claim about upstream's Rattle, and hasn't been checked for this fork.
 
 > [!WARNING]
-> Rattle is not security audited, so it should not be used for deployment or verification of untrusted or malicious code.
+> Neither Rattle nor this fork is security audited, so it should not be used for deployment or verification of untrusted or malicious code.
 
-Rattle is a Rust-like, dependently-typed language with the following goals:
+The Wardeo language is a Rust-like, dependently-typed language with the following goals:
 
-- **Correctness**: Rattle enables end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.
-- **Fast compilation**: Rattle aims for 10x faster debug builds than Rust and fast incremental builds, with less than 100ms from an edit to a binary in incremental mode.
-- **Fast binaries**: Rattle is as expressive as Rust and is suitable for low-level systems programming, from OS kernels and drivers to language runtimes to distributed systems. It has a fully verified, self-hosted O3 backend that is competitive with LLVM O3.
+- **Correctness**: It aims for end-to-end verification of general-purpose programs, all the way down to their executable's bytes running on the target processor. It includes memory safety by default but scales up to functional correctness proofs of large systems, and it clearly states its assumptions on its environment.
+- **Fast compilation**: It aims for 10x faster debug builds than Rust and fast incremental builds, with less than 100ms from an edit to a binary in incremental mode.
+- **Fast binaries**: It is as expressive as Rust and is suitable for low-level systems programming, from OS kernels and drivers to language runtimes to distributed systems. Upstream says that Rattle has a fully verified, self-hosted O3 backend that is competitive with LLVM O3. This fork's build of it is NOT RUN.
 
-We built Rattle to enable the development of high-performance, general-purpose programs with strong correctness guarantees and a relatively small trusted codebase. Our design of Rattle is intended to scale to large codebases and with increasing model intelligence, where smarter models can assist with mechanizing the proofs for increasingly complex implementations. We believe formal verification of programs is a critical technology for enabling the correct and secure development of software when LLMs write most code.
+Rattle's authors at Anthropic write in [upstream's README](https://github.com/anthropics/rattle/blob/main/README.md):
+
+> We built Rattle to enable the development of high-performance, general-purpose programs with strong correctness guarantees and a relatively small trusted codebase. Our design of Rattle is intended to scale to large codebases and with increasing model intelligence, where smarter models can assist with mechanizing the proofs for increasingly complex implementations. We believe formal verification of programs is a critical technology for enabling the correct and secure development of software when LLMs write most code.
 
 This repository contains several major artifacts:
 
 | Folder | Contents |
 |---|---|
-| [`rattle/`](rattle/README.md) | The Rattle language: its compiler, program logic, standard library and examples |
+| [`rattle/`](rattle/README.md) | The Wardeo language: its compiler, program logic, standard library and examples |
 | [`antt/`](antt/README.md) | AnTT, the dependent type theory and proof assistant in which contracts and proofs are written |
 | [`x86-model/`](x86-model/README.md) | A formal model of x86 processors and Linux processes, in both Lean and AnTT |
 
 ## Overview
 
-Rattle functions are annotated with `requires` and `ensures` contracts, which are expressed in AnTT. For example, this accessor of [a `Vec`](rattle/tests/programs/vec/vec/src/lib.rt) has no bounds check, since each caller proves that the index is in bounds.
+Functions are annotated with `requires` and `ensures` contracts, which are expressed in AnTT. For example, this accessor of [a `Vec`](rattle/tests/programs/vec/vec/src/lib.rt) has no bounds check, since each caller proves that the index is in bounds.
 
 ```rattle
 #[total]
@@ -35,7 +43,7 @@ pub fn at(&self, index: usize) -> &T
 }
 ```
 
-Rattle has fully defined formal semantics on its MIR, the compiler's intermediate representation, and a function's contracts are lifted into proof obligations over its MIR. The compiler then lowers MIR into an x86 Linux executable via its verified backends, and each backend has to prove that it preserves the original program's semantics. Because the surface language does not currently have defined semantics, the frontend's compilation of Rattle source to MIR is trusted. 
+The language has fully defined formal semantics on its MIR, the compiler's intermediate representation, and a function's contracts are lifted into proof obligations over its MIR. The compiler then lowers MIR into an x86 Linux executable via its verified backends, and each backend has to prove that it preserves the original program's semantics. Because the surface language does not currently have defined semantics, the frontend's compilation of source to MIR is trusted.
 
 The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootstrapping). See [the threat model](rattle/docs/THREAT_MODEL.md) for more details.
 
@@ -60,7 +68,7 @@ The compiler itself is [bootstrapped directly from AnTT](rattle/README.md#bootst
 
 ## Getting Started
 
-- To write Rattle programs, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
+- To write programs in the Wardeo language, [build the compiler](rattle/README.md#building-from-source) and read [the guide](rattle/docs/GUIDE.md).
 - To learn AnTT, read [the primer](antt/docs/primer.md).
 - To work with an AI model, give it [the two skills](skills). They follow the Agent Skills format, so you can copy them into your tool's folder of skills.
 - To run binaries on the x86 processor model, follow [its build instructions](x86-model/README.md#building) and look at [the demo applications](x86-model/x86-examples/README.md).
@@ -107,5 +115,7 @@ See [Rattle's related work](rattle/RELATED_WORK.md), [AnTT's sources](antt/docs/
 ## License
 
 Copyright 2026 Anthropic PBC
+
+Wardeo's additions and changes: Copyright 2026 Wardeo, under the same license.
 
 The code is under the [Apache License 2.0](LICENSE), except where a folder's `NOTICE` or license file says otherwise. [`NOTICE`](NOTICE) lists the notices for the work of others.

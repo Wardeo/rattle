@@ -15,7 +15,7 @@ rattle_library(
 rattle_compile_fail_test(
     name = "forged_identified_test",
     expected_errors = ["private"],
-    root = "refused/forged.rt",
+    root = "refused/forged.wdo",
     deps = [
         ":identity_net",
         "//library/identity",
@@ -27,7 +27,7 @@ rattle_compile_fail_test(
 rattle_compile_fail_test(
     name = "unidentified_stream_test",
     expected_errors = ["expected `Identified`, found `TcpStream`"],
-    root = "refused/unidentified.rt",
+    root = "refused/unidentified.wdo",
     deps = [
         ":identity_net",
         "//library/identity",

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 """Rules for testing the compiler on whole programs."""
 
@@ -206,7 +207,7 @@ _errors_test = rule(
         "const_eval": attr.bool(default = True),
         "deps": attr.label_list(providers = [CrateInfo]),
         "expected": attr.label(allow_single_file = True),
-        "src": attr.label(allow_single_file = [".rs", ".rt"]),
+        "src": attr.label(allow_single_file = [".rs", ".rt", ".wdo"]),
         "_rattle": attr.label(default = "//bazel:rattle", executable = True, cfg = "target"),
     },
     test = True,

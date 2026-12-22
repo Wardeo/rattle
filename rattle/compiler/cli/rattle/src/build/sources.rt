@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! Keeps a session up to date with its crate's files, and reads only those that may have changed.
 
@@ -387,20 +388,22 @@ fn folders_of(modules: &[Module], long_ago: i64) -> Vec<(Watched, Vec<usize>)> {
     folders
 }
 
-/// A module's file may be in its own folder, or in the one above.
+/// A module's file may be in its own folder, or in the one above. The root's folder is the one that it is in.
 #[never_panics]
 fn by_folder(modules: &[Module]) -> (Vec<String>, HashMap<String, Vec<usize>>) {
     let (mut paths, mut members) = (Vec::new(), HashMap::new());
-    for position in 1..modules.len() {
+    for position in 0..modules.len() {
         if let Some(module) = modules.get(position) {
             let own = module.folder();
             join(own, position, &mut paths, &mut members);
-            join(
-                own.rsplit_once('/').map_or(".", |parts| parts.0),
-                position,
-                &mut paths,
-                &mut members,
-            );
+            if position > 0 {
+                join(
+                    own.rsplit_once('/').map_or(".", |parts| parts.0),
+                    position,
+                    &mut paths,
+                    &mut members,
+                );
+            }
         }
     }
     (paths, members)

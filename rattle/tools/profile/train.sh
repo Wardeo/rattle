@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # train.sh COMPILER SHARED EDITED LINES: has a counting compiler build the library and the tests' programs,
 # and then write those lines of a profile, calls or functions, to SHARED/out.txt.
@@ -44,8 +45,17 @@ interfaces() {
   done
 }
 
+# main_of FOLDER: the program's root, below that folder. With two, it fails.
+main_of() {
+  if [ -e "$1/src/main.wdo" ] && [ -e "$1/src/main.rt" ]; then
+    echo "error: $1/src/main.rt and $1/src/main.wdo are files of the same module, so remove one" >&2
+    return 1
+  fi
+  if [ -e "$1/src/main.wdo" ]; then echo src/main.wdo; else echo src/main.rt; fi
+}
+
 listed() {
-  echo "$(name "$1")=$2/src/main.rt,$(below "$1" | paste -sd ,)"
+  echo "$(name "$1")=$2/$(main_of "$1"),$(below "$1" | paste -sd ,)"
 }
 
 built=() sources=()
@@ -63,7 +73,7 @@ run object alloc alloc.o3 -O3 $(files rtb alloc core os access global)
 
 # by_steps FOLDER
 by_steps() {
-  local crate=$(name "$1") root=$PWD/$1/src/main.rt
+  local crate=$(name "$1") root=$PWD/$1/$(main_of "$1")
   run object $crate app.rto --baseline $(interfaces "$1") "$root"
   run link $crate app --unproved $(files rto app "${library[@]}")
   run bodies $crate app.rtb $(interfaces "$1") "$root"
@@ -96,7 +106,7 @@ by_edits() {
   eval "exec ${COPROC[1]}>&-"
   read -r -u $from
   for round in {1..7}; do
-    edit $round "$copy/src/main.rt"
+    edit $round "$copy/$(main_of "$1")"
     echo >&$to
     read -r -u $from
   done
@@ -106,9 +116,10 @@ by_edits() {
 
 trap '' PIPE
 count=0
-for root in $(find library/std/tests tests/{dialect,language,library,programs} -path '*/src/main.rt' | sort); do
-  folder=${root%/src/main.rt}
+for root in $(find library/std/tests tests/{dialect,language,library,programs} -path '*/src/main.rt' -o -path '*/src/main.wdo' | sort); do
+  folder=${root%/src/main.*}
   [ -f "$folder/BUILD.bazel" ] || continue
+  main_of "$folder" > /dev/null || exit 1
   whole=(build "$(name "$folder")" app --unproved --threads 1)
   case $((count % 4)) in
   0 | 2) run "${whole[@]}" --baseline "${built[@]}" "$(listed "$folder" "$PWD/$folder")" ;;

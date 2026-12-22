@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # generate.sh: writes build/mounts, which lets plain antt load the crates' specs that the backend and its proof use.
 
@@ -55,7 +56,8 @@ constants() {
 # The prefix of a file's names.
 prefix() {
   local path=${1#src/}
-  [ "$path" = lib.rt ] || tr / - <<< "${path%.rt}-"
+  path=${path%.rt} path=${path%.wdo}
+  [ "$path" = lib ] || tr / - <<< "$path-"
 }
 
 write_types() {

@@ -1,8 +1,9 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
-//! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.rs` or `a/b/mod.rs`, beside the root,
-//! unless a `#[path]` says otherwise.
+//! Finding a crate's files. The module `a::b` is in `a/b.rt`, `a/b.wdo`, `a/b.rs` or `a/b/mod.rs`, beside the
+//! root, unless a `#[path]` says otherwise. `.rt` and `.wdo` mean the same, and no module may have two files.
 //!
 //! The files are read before any macro runs. So a `mod name;` in a macro's text is *uncertain*, as is all
 //! below it. Its file is read if it can be, and counts only if an expansion declares it. Where a macro
@@ -49,13 +50,15 @@ struct Place {
     named: Option<String>,
     is_asked: bool,
     is_certain: bool,
+    is_root: bool,
 }
 
 /// How a module's file is found.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Route {
     ByName,
-    /// A `#[path]` may depend on a condition, so it leads to no `.rt` file.
+    /// A `#[path]` may depend on a condition, so it leads to no `.rt` or `.wdo` file. It names one file, so
+    /// another beside that is no rival.
     ByPath,
     /// By its name, below a `#[path]`.
     BelowPath,
@@ -100,10 +103,13 @@ impl Module {
         }
     }
 
-    /// The other names that a submodule's file could have. A load fails if one is taken.
+    /// The other names that its file could have. A load fails if one is taken.
     pub fn rival_paths(&self) -> Vec<String> {
-        let (rt, rs, inner) = names_in(self.place.folder.as_str());
-        let mut names = vec![rt, rs, inner];
+        if self.place.is_root {
+            return rivals_of_root(self.path());
+        }
+        let (rt, wdo, rs, inner) = names_in(self.place.folder.as_str());
+        let mut names = vec![rt, wdo, rs, inner];
         if self.place.route == Route::ByPath || !names.contains(&self.place.path) {
             return Vec::new();
         }
@@ -299,11 +305,11 @@ pub enum LoadError {
     TooLarge,
     /// Its module is declared twice, or has the same hash as another.
     RepeatedId,
-    /// Its module has a `.rs` file too.
-    TwoFiles,
+    /// Its module has a second file, at this path.
+    TwoFiles(String),
     /// It has a `#[path]` that isn't a plain string, or that leaves the folder of the crate's root.
     PathOutside,
-    /// It is a `.rt` file, and a `#[path]` leads to it.
+    /// It is a `.rt` or a `.wdo` file, and a `#[path]` leads to it.
     PathToContracts,
     /// It is the file of a module inside its own.
     CyclicPath,
@@ -357,6 +363,7 @@ impl Session {
             named: None,
             is_asked: false,
             is_certain: true,
+            is_root: true,
         }];
         let (old, configuration) = (contents_by_id(&self.modules), self.configuration.clone());
         let (mut loaded, mut edited, mut ids) = (Vec::new(), Vec::new(), HashSet::new());
@@ -474,7 +481,8 @@ impl Session {
     }
 }
 
-/// An uncertain module may be no part of the crate, so failing to load it is no error yet.
+/// An uncertain module may be no part of the crate, so failing to load it is no error yet. If an expansion
+/// declares it, [`Session::load_asked`] says if it has two files.
 fn excused<T>(
     is_certain: bool,
     outcome: Result<T, (String, LoadError)>,
@@ -492,7 +500,7 @@ fn locate<F: Files>(files: &F, child: &Child) -> Result<Place, (String, LoadErro
         None => file_in(files, child.folder.as_str())?,
     };
     // A macro could lose a module's contracts, just as it could those in its arguments.
-    if (child.route != Route::ByName || !child.is_certain) && path.as_str().ends_with(".rt") {
+    if (child.route != Route::ByName || !child.is_certain) && may_have_contracts(path.as_str()) {
         return Err((path, LoadError::PathToContracts));
     }
     Ok(Place {
@@ -503,28 +511,72 @@ fn locate<F: Files>(files: &F, child: &Child) -> Result<Place, (String, LoadErro
         named: child.named.clone(),
         is_asked: child.is_asked,
         is_certain: child.is_certain,
+        is_root: false,
     })
 }
 
-fn names_in(folder: &str) -> (String, String, String) {
+fn may_have_contracts(path: &str) -> bool {
+    path.ends_with(".rt") || path.ends_with(".wdo")
+}
+
+fn names_in(folder: &str) -> (String, String, String, String) {
     (
         format!("{folder}.rt"),
+        format!("{folder}.wdo"),
         format!("{folder}.rs"),
         format!("{folder}/mod.rs"),
     )
 }
 
-/// A submodule is in a `.rt` file, unless there is only a `.rs` one.
+/// A submodule's one file. If it has none, this is the `.rt` file that it lacks.
 fn file_in<F: Files>(files: &F, folder: &str) -> Result<String, (String, LoadError)> {
-    let (rt, rs, inner) = names_in(folder);
+    let (rt, wdo, rs, inner) = names_in(folder);
+    let (has_wdo, has_rs) = (exists(files, &wdo)?, exists(files, &rs)?);
     // The folder's name may be that of a plain file, so any error counts as there being no `mod.rs`.
-    match (exists(files, &rs)?, files.read(&inner).is_ok()) {
-        (false, false) => Ok(rt),
-        (true, true) => Err((inner, LoadError::TwoFiles)),
-        _ if exists(files, &rt)? => Err((rt, LoadError::TwoFiles)),
-        (true, false) => Ok(rs),
-        (false, true) => Ok(inner),
+    let has_inner = files.read(&inner).is_ok();
+
+    let first = only(has_wdo.then_some(wdo), has_rs.then_some(rs))?;
+    let Some(other) = only(first, has_inner.then_some(inner))? else {
+        return Ok(rt);
+    };
+    if exists(files, &rt)? {
+        return Err((rt, LoadError::TwoFiles(other)));
     }
+    Ok(other)
+}
+
+/// The one of two files that is there. A module with both is an error, so that neither is picked silently.
+fn only(
+    one: Option<String>,
+    other: Option<String>,
+) -> Result<Option<String>, (String, LoadError)> {
+    match (one, other) {
+        (Some(path), Some(second)) => Err((path, LoadError::TwoFiles(second))),
+        (Some(path), None) => Ok(Some(path)),
+        (None, rest) => Ok(rest),
+    }
+}
+
+/// The files that the root could be taken for. A build names its root, so that may be a `.rt` file beside a
+/// `.rs` one, but no file has a `.wdo` twin.
+fn rivals_of_root(path: &str) -> Vec<String> {
+    if let Some(stem) = path.strip_suffix(".wdo") {
+        return vec![format!("{stem}.rt"), format!("{stem}.rs")];
+    }
+    match path.strip_suffix(".rt").or(path.strip_suffix(".rs")) {
+        Some(stem) => vec![format!("{stem}.wdo")],
+        None => Vec::new(),
+    }
+}
+
+/// Fails if the root has a second file.
+fn check_root<F: Files>(files: &F, path: &str) -> Result<(), (String, LoadError)> {
+    for rival in &rivals_of_root(path) {
+        if exists(files, rival)? {
+            return Err((String::from(path), LoadError::TwoFiles(rival.clone())));
+        }
+    }
+    Ok(())
 }
 
 fn exists<F: Files>(files: &F, path: &str) -> Result<bool, (String, LoadError)> {
@@ -551,6 +603,9 @@ fn read<F: Files>(
     configuration: &Configuration,
     old: &HashMap<ItemId, Contents>,
 ) -> Result<(Module, bool), (String, LoadError)> {
+    if place.is_root {
+        check_root(files, place.path.as_str())?;
+    }
     let source = match read_source(files, place.path.as_str()) {
         Ok(source) => source,
         Err(error) => return Err((place.path.clone(), error)),

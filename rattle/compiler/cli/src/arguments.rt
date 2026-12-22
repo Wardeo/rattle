@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! The command line.
 
@@ -508,6 +509,7 @@ impl<'a> Arguments<'a> {
     /// A step also reads source files that no argument names.
     fn may_read(&self, path: &str) -> bool {
         path.ends_with(".rt")
+            || path.ends_with(".wdo")
             || (path.ends_with(".rs") && !matches!(self.step, Step::Shims))
             || path.ends_with(".antt")
             || (matches!(self.step, Step::Build) && is_of_a_built_crate(path))

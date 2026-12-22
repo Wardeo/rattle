@@ -1,17 +1,18 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 load("//tests:defs.bzl", "OVERFLOWED", "program_test")
 
 # Only generic code meets these futures' types, so they compile, and abort as they run.
 [
     program_test(
-        name = src.removesuffix(".rt"),
+        name = src.rpartition(".")[0],
         srcs = [src],
         # Their types are too deep for a proof.
         proved = False,
         root = src,
         status = OVERFLOWED,
     )
-    for src in glob(["*.rt"])
+    for src in glob(["*.rt"]) + glob(["*.wdo"], allow_empty = True)
 ]

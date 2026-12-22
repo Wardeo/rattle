@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! The wording of the errors in a crate's source.
 
@@ -80,7 +81,7 @@ pub fn compile_error(error: &Error) -> String {
             "a test's function wasn't compiled, which is a bug in the compiler",
         ),
         Error::ContractInRsFile => String::from(
-            "a `.rs` file can't have a contract or ghost code; rename it to `.rt` and add `#![dialect(Rust)]`",
+            "a `.rs` file can't have a contract or ghost code; rename it to `.rt` or `.wdo` and add `#![dialect(Rust)]`",
         ),
         Error::DialectInRsFile => String::from("a `.rs` file's name already picks its dialect"),
         Error::Reached(limit) => String::from(limit.message()),
@@ -166,7 +167,7 @@ fn syntax_error(error: syntax::Error) -> String {
         Error::ExpectedType => "expected a type",
         Error::ContractWord(kind) => {
             return format!(
-                "{} is a keyword in a `.rt` file, so it can't be a name",
+                "{} is a keyword outside a `.rs` file, so it can't be a name",
                 token_name(kind)
             );
         }

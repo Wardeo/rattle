@@ -1,22 +1,24 @@
-# Wardeo fork of Rattle: container build.
+# The Wardeo language: container build. It is Wardeo's fork of Anthropic's Rattle, not affiliated with or
+# endorsed by Anthropic.
 #
 # Targets:
 #   base       build tools only (rustup, bazelisk, the musl target, a non-root user)
 #   bootstrap  base + ./bootstrap.sh run once (4-6 h on 12+ cores, 32 GiB)
 #   toolchain  the source tree and the bootstrapped compiler at /opt/rattle, Bazel's
-#              downloads pre-fetched, so a container can build Rattle programs with
+#              downloads pre-fetched, so a container can build programs with
 #              no network at all (--network=none works)
 #
 #   docker build -f wardeo/container/Containerfile --target toolchain -t wardeo/rattle:dev .
 #
-# Proven base: Debian bookworm via the official Rust image (this is what the first
-# Wardeo bootstrap ran on, Dec 21 2026). A Chainguard Wolfi variant is in
-# Containerfile.wolfi. Everything is fetched over HTTPS only: some build hosts
-# (ours included) block plain HTTP egress.
+# STATUS: NOT RUN with the source as it is now. The base is Debian bookworm via the
+# official Rust image. A Chainguard Wolfi variant is in Containerfile.wolfi. Everything
+# is fetched over HTTPS only, so it also builds where plain HTTP is blocked.
 
 ARG RUST_IMAGE=docker.io/library/rust:1.89-bookworm
 # bootstrap (default) builds the compiler here; prebuilt takes it from a build context:
 #   docker build ... --build-arg COMPILER_FROM=prebuilt --build-context prebuilt=/path/to/dir-with-rattle
+# It has to be built from this source or later. One from upstream, or from before .wdo files,
+# can't read those: run ./bootstrap.sh build/rattle with it first.
 ARG COMPILER_FROM=bootstrap
 
 FROM ${RUST_IMAGE} AS base
@@ -80,5 +82,5 @@ WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/rattle-entry"]
 CMD ["--help"]
 LABEL org.opencontainers.image.source="https://github.com/Wardeo/rattle" \
-      org.opencontainers.image.description="Rattle compiler toolchain (Wardeo fork), offline-capable" \
+      org.opencontainers.image.description="Compiler toolchain for the Wardeo language, offline-capable. Wardeo's fork of Anthropic's Rattle, not affiliated with or endorsed by Anthropic." \
       org.opencontainers.image.licenses="Apache-2.0"

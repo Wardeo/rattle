@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! What a crate or a module says of itself, and the settings that follow from that.
 //!
@@ -96,6 +97,7 @@ impl Dialect {
 /// How a source file's name ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extension {
+    /// `.rt` or `.wdo`, which mean the same.
     Rt,
     /// It picks `dialect(Rust)`, for that file alone.
     Rs,

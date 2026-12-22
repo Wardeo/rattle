@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 load("//bazel:rules.bzl", "rattle_library")
 
@@ -19,7 +20,7 @@ rattle_library(
 
 filegroup(
     name = "sources",
-    srcs = glob(["src/**/*.rt"]),
+    srcs = glob(["src/**/*.rt"]) + glob(["src/**/*.wdo"], allow_empty = True),
     visibility = ["//visibility:public"],
 )
 

@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # The steps of ../bootstrap.sh. A crate is named by its Bazel label, without the leading slashes.
 #
@@ -20,9 +21,13 @@ name() {
   echo "${1##*[/:]}"
 }
 
-# The file of a crate's root module. A generated one is under build/.
+# The file of a crate's root module. A generated one is under build/. With two, it prints neither, and fails.
+# Assign what it prints before using it, since bash ignores a failure inside another command's words.
 root() {
-  ls "${1%:*}"/src/{lib,main}.rt "build/${1%:*}/src/lib.rt" 2> /dev/null || true
+  local files
+  files=$(ls "${1%:*}"/src/{lib,main}.{rt,wdo} "build/${1%:*}/src/lib.rt" 2> /dev/null || true)
+  if [[ $files = *$'\n'* ]]; then echo "error: $1 has more than one root:"$'\n'"$files" >&2; return 1; fi
+  echo "$files"
 }
 
 dependencies() {
@@ -74,11 +79,12 @@ generate_sources() {
 
 # Every stage puts this hash in the files that it writes.
 hash_compiler() {
-  local crate folders=()
+  local crate file folders=()
   for crate in $(crates compiler/cli/rattle | grep -v cli/source-hash); do
-    folders+=("$(dirname "$(root "$crate")")")
+    file=$(root "$crate") || return
+    folders+=("$(dirname "$file")")
   done
-  bazel/hash_sources.sh $(find "${folders[@]}" -name '*.rt')
+  bazel/hash_sources.sh $(find "${folders[@]}" -name '*.rt' -o -name '*.wdo')
 }
 
 # The license header of a file of the model of x86, if it has one. The locks' sums leave it out, so it has only comments.
@@ -131,9 +137,10 @@ hash_logic() {
 
 # compile_with_antt OUTPUT. Each job takes up to 4 GiB.
 compile_with_antt() {
-  local crate dependency fit
+  local crate dependency file fit
   for crate in $(crates compiler/cli/bootstrap); do
-    echo "$(name "$crate") $PWD/$(root "$crate")" $(for dependency in $(dependencies "$crate"); do name "$dependency"; done)
+    file=$(root "$crate") || return
+    echo "$(name "$crate") $PWD/$file" $(for dependency in $(dependencies "$crate"); do name "$dependency"; done)
   done > "$1.crates"
 
   fit=$(awk '/^MemAvailable/ { print ($2 < 4.3e6 ? 1 : int($2 / 4.3e6)) }' /proc/meminfo)
@@ -157,13 +164,14 @@ step() {
 
 # source_step COMPILER FOLDER CRATE STEP
 source_step() {
-  local dependency options=()
+  local dependency file options=()
+  file=$(root "$3") || return
   for dependency in $(dependencies "$3"); do
     dependency=$2/$(name "$dependency")
     options+=(--interface "$dependency.interface" --codegen-interface "$dependency.codegen-interface")
   done
   [ "$4" != object ] || options+=(--baseline)
-  step "$@" "${options[@]}" "$(root "$3")"
+  step "$@" "${options[@]}" "$file"
 }
 
 # compile COMPILER FOLDER CRATE [STEP]. Each crate waits only for the interfaces of those before it.

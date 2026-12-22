@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # After each edit, checks that an incremental build prints what a fresh one does, and that their
 # programs exit alike. It runs those programs, so it needs a sandbox. Its last argument may be `--baseline`.
@@ -205,8 +206,10 @@ echo "${text/33/34}" 1<> inner.rs
 touch -r time inner.rs
 expect 47
 
-# It also sees a second file for a module.
-touch inner.rt
-expect none
-rm inner.rt
-expect 47
+# It also sees a second file for a module, and for the root.
+for rival in inner.rt inner.wdo app.wdo; do
+    touch $rival
+    expect none
+    rm $rival
+    expect 47
+done

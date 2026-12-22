@@ -1,8 +1,8 @@
 {
-  // Wardeo fork of Rattle. Opens this repository inside the toolchain's base image
+  // The Wardeo language, Wardeo's fork of Anthropic's Rattle. Opens this repository inside the toolchain's base image
   // (build tools, no compiler yet). Run ./rattle/bootstrap.sh inside it, or use the
   // prebuilt toolchain image (wardeo/container/README in wardeo/README.md).
-  "name": "rattle (Wardeo)",
+  "name": "The Wardeo language",
   "build": {
     "dockerfile": "../wardeo/container/Containerfile",
     "context": "..",

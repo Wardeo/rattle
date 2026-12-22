@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # Edits what a proof was made from, after its step has ended. The next step has to notice.
 source "$(dirname "$0")/steps.sh"
@@ -45,7 +46,7 @@ echo 'mod part; fn main() -> u8 { part::get() }' > "$work/app.rt"
 echo 'pub fn get() -> u8 { 7 }' > "$work/part.rt"
 prove theorem app "$work/app.rt"
 mkdir "$work/part"
-for rival in part.rs part/mod.rs; do
+for rival in part.wdo part.rs part/mod.rs app.wdo; do
   verdict
   touch "$work/$rival"
   refused "out of date, since .*$rival is a second file" verdict

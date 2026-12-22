@@ -70,7 +70,7 @@ The record isn't signed. `verified` is only its writer's word. It is a library t
 
 ## `identity_net`
 
-[`../identity_net`](../identity_net/src/lib.rt) wraps `std`'s TCP types. An `Identified` stream is made only by running a `Verifier` that you give, and `IdentifiedListener` gives no other kind. A verifier sees a `Handshake`, which can read and write but can't be kept or turned back into the stream. A refusal closes the connection, and the reserved hardware id is refused unless you pass `Unkeyed::Allow`.
+[`../identity_net`](../identity_net/src/lib.wdo) wraps `std`'s TCP types. An `Identified` stream is made only by running a `Verifier` that you give, and `IdentifiedListener` gives no other kind. A verifier sees a `Handshake`, which can read and write but can't be kept or turned back into the stream. A refusal closes the connection, and the reserved hardware id is refused unless you pass `Unkeyed::Allow`.
 
 `verify` takes a stream that you made, so a descriptor that you kept from `try_clone` stays yours.
 

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by Wardeo, 2026-12-21
 
 # listing.sh OUTPUT: builds compiler/cli/listing as ../../bootstrap.sh builds stage 1, with only antt.
 # Run it after that script, which builds antt and writes the generated crates.
@@ -15,7 +16,8 @@ rm -rf build/without-antt "$output".{work,cache}
 export ANTT_CACHE_DIR=$output.cache
 bootstrap/recheck/without-antt.sh build/without-antt
 for crate in $(crates compiler/cli/listing); do
-  echo "$(name "$crate") $PWD/$(root "$crate")" $(for below in $(dependencies "$crate"); do name "$below"; done)
+  file=$(root "$crate")
+  echo "$(name "$crate") $PWD/$file" $(for below in $(dependencies "$crate"); do name "$below"; done)
 done | sed "s|/compiler/antt/src/|/build/without-antt/|" > "$output.crates"
 
 # Each job takes up to 4 GiB.

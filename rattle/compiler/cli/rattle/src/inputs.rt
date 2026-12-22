@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Wardeo, 2026-12-21
 
 //! What a crate's contracts or theorem were made from, so that a later step can tell when they are out of date.
 //!
@@ -76,7 +77,7 @@ impl Inputs {
             inputs.is_new(path, sum)?;
             inputs.antt_files.push((Name::new(path), sum));
         }
-        for module in session.modules().iter().skip(1) {
+        for module in session.modules() {
             for path in &module.rival_paths() {
                 inputs.missing.push(Name::new(path));
             }

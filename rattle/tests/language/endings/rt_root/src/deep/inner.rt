@@ -1,0 +1,6 @@
+// Copyright 2026 Wardeo
+// SPDX-License-Identifier: Apache-2.0
+
+pub fn is_there() -> bool {
+    true
+}
