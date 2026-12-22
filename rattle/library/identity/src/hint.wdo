@@ -14,7 +14,7 @@ use crate::{
 pub const FALLBACK_HANDLE: &str = "session";
 
 /// What became of a client's hint.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum HintState {
     /// The client sent a value and it canonicalised. It is still a claim, never a proof.
     Asserted,
@@ -158,7 +158,7 @@ pub fn name_segment<'b>(
 
 /// What the side that composes an identity knows. Only the two hints are the client's. The
 /// caller must take the rest from what it derived itself, never from a request field.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default)]
 pub struct StampInputs<'a> {
     /// The client's claim of its source, if it sent one.
     pub source_hint: Option<&'a str>,
@@ -175,7 +175,7 @@ pub struct StampInputs<'a> {
 }
 
 /// A composed identity, and what became of the two hints.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Stamp<'b> {
     pub identity: Identity<'b>,
     pub source_hint: HintState,

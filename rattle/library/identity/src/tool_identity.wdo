@@ -30,7 +30,7 @@ pub const HEADER: &str = "identity-record 1";
 pub const RECORD_MAX_LEN: usize = 384;
 
 /// Whether the record's writer says that it checked a segment.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Assurance {
     /// It was taken on someone's word.
     Asserted,
@@ -61,7 +61,7 @@ impl Assurance {
 
 /// An identity, and how much of it its writer says it checked. Its fields are private, so
 /// every value agrees with itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ToolIdentity<'a> {
     identity: Identity<'a>,
     source: HintState,

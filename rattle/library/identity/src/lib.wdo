@@ -129,7 +129,7 @@ pub fn is_hardware_id(text: &str) -> bool {
 ///
 /// Its fields are private, so every value of this type has passed the checks of
 /// [`Identity::from_segments`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Identity<'a> {
     source: &'a str,
     model: &'a str,

@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by Wardeo, 2026-12-21
 
 //! `core`'s slices, and their methods that allocate.
 
@@ -11,7 +12,7 @@ pub use core::slice::{
     ChunkBy, ChunkByMut, Chunks, ChunksExact, ChunksExactMut, ChunksMut, GetDisjointMutError, Iter,
     IterMut, MutSlice, RChunks, RChunksExact, RChunksExactMut, RChunksMut, RSplit, RSplitMut,
     RSplitN, RSplitNMut, RefSlice, SliceIndex, Split, SplitInclusive, SplitInclusiveMut, SplitMut,
-    SplitN, SplitNMut, Windows, from_mut, from_raw_parts, from_raw_parts_mut, from_ref,
+    SplitN, SplitNMut, Windows, from_mut, from_raw_parts, from_raw_parts_mut, from_ref, wipe,
 };
 pub use core::slice::{ArrayWindows, EscapeAscii, PairsMut, pairs_mut};
 pub use sort::Sort;

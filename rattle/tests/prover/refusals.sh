@@ -888,6 +888,10 @@ echo "macro_rules! include_str { (\$path:literal) => { builtin # include_str }; 
 fn main() { include_str!(\"../$name\"); }" > "$work/main.rt"
 fails step theorem
 grep -q 'needs a UTF-8 file inside the folder' "$work/errors"
+# As above, no function uses the text, since this crate has no library that gives it a type.
+echo "macro_rules! include_str { (\$path:literal) => { builtin # include_str }; }
+macro_rules! note { () => { include_str!(\"../$name\") }; }
+fn main() {}" > "$work/main.rt"
 step contracts --include-file "app/$work/../$name"
 echo 'after' > "$work/../$name"
 refused "$name has changed" --include-file "app/$work/../$name"
