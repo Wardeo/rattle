@@ -14,7 +14,7 @@ rattle_library(
 # Code outside the crate can't make an `Identified` itself.
 rattle_compile_fail_test(
     name = "forged_identified_test",
-    expected_errors = ["private"],
+    expected_errors = ["`Identified` has no visible field `stream`"],
     root = "refused/forged.wdo",
     deps = [
         ":identity_net",
