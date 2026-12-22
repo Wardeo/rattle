@@ -125,6 +125,32 @@ fn rt_and_wdo_files_mix() {
     assert_eq!(paths("src/lib.rt", &old), "src/lib.rt src/a.wdo src/a/b.rt");
 }
 
+/// A module that has no file is said to lack one with the ending of the file that declares it.
+#[test]
+fn a_missing_file_has_its_parents_ending() {
+    let missing = |root: &str, files: &[(&str, &str)]| {
+        match open().load(&memory(files), root, &Pool::new(1)) {
+            Err((path, driver::LoadError::Io(_))) => path,
+            _ => panic!("{root} should lack a file"),
+        }
+    };
+
+    assert_eq!(missing("src/lib.wdo", &[("src/lib.wdo", "mod a;")]), "src/a.wdo");
+    assert_eq!(missing("src/lib.rt", &[("src/lib.rt", "mod a;")]), "src/a.rt");
+    assert_eq!(missing(ROOT, &[(ROOT, "mod a;")]), "src/a.rt");
+
+    let below_rt = [
+        ("src/lib.wdo", "mod a;"),
+        ("src/a.rt", "mod b;"),
+    ];
+    assert_eq!(missing("src/lib.wdo", &below_rt), "src/a/b.rt");
+    let below_wdo = [
+        ("src/lib.rt", "mod a;"),
+        ("src/a.wdo", "mod b;"),
+    ];
+    assert_eq!(missing("src/lib.rt", &below_wdo), "src/a/b.wdo");
+}
+
 #[test]
 fn a_module_has_one_file() {
     let names = ["src/a.rt", "src/a.wdo", "src/a.rs", "src/a/mod.rs"];

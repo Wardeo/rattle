@@ -295,6 +295,8 @@ struct Child {
     is_asked: bool,
     /// The module whose file declares it.
     declared_in: ItemId,
+    /// Whether that is a `.wdo` file.
+    is_in_wdo: bool,
     is_certain: bool,
 }
 
@@ -495,10 +497,14 @@ fn excused<T>(
 }
 
 fn locate<F: Files>(files: &F, child: &Child) -> Result<Place, (String, LoadError)> {
-    let path = match &child.file {
+    let mut path = match &child.file {
         Some(path) => path.clone(),
         None => file_in(files, child.folder.as_str())?,
     };
+    // If there is no file, the error names one with the ending of the file that declares it.
+    if child.is_in_wdo && path.as_str().ends_with(".rt") && !exists(files, &path)? {
+        path = format!("{}.wdo", child.folder);
+    }
     // A macro could lose a module's contracts, just as it could those in its arguments.
     if (child.route != Route::ByName || !child.is_certain) && may_have_contracts(path.as_str()) {
         return Err((path, LoadError::PathToContracts));

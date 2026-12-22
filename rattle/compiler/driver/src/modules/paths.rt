@@ -103,6 +103,7 @@ pub(super) fn children_of(
             named: written,
             is_asked: false,
             declared_in: parent.id(),
+            is_in_wdo: parent.path().ends_with(".wdo"),
             is_certain: parent.is_certain(),
         });
     }
@@ -143,6 +144,7 @@ fn asked_child(top: &str, parent: &Module, outer: &Around, asked: &Unread) -> Op
         named: asked.path.clone(),
         is_asked: true,
         declared_in: parent.id(),
+        is_in_wdo: false,
         is_certain: false,
     })
 }
@@ -173,6 +175,7 @@ fn add_uncertain(parent: &Module, outer: &Around, item: Item<'_>, children: &mut
                 named: None,
                 is_asked: false,
                 declared_in: parent.id(),
+                is_in_wdo: false,
                 is_certain: false,
             });
         }
